@@ -5,7 +5,7 @@
         {% comment %}The site name is the page's h1 only on the home page; elsewhere the page's own title is.{% endcomment %}
         {% if page.url == '/' %}{% assign heading_tag = 'h1' %}{% else %}{% assign heading_tag = 'p' %}{% endif %}
         <{{ heading_tag }} class="header-heading">
-          <a href="{{ site.github.url }}/">
+          <a href="{{ '/' | relative_url }}">
             <span class="header-heading-ja">あら</span><span class="header-heading-en">B.fm</span>
           </a>
         </{{ heading_tag }}>
@@ -24,11 +24,11 @@
       {% endunless %}
     </div>
     <nav class="container header-nav" aria-label="サイト内ナビゲーション">
-      <a href="{{ site.github.url }}/">ホーム</a>
+      <a href="{{ '/' | relative_url }}">ホーム</a>
       <a href="{{ '/listen/' | relative_url }}">つまみ聴き</a>
-      <a href="{{ site.github.url }}/#start">初めて聴くなら</a>
-      <a href="{{ site.github.url }}/episodes/">全エピソード</a>
-      <a href="{{ site.github.url }}/guests/">出演者</a>
+      <a href="{{ '/#start' | relative_url }}">初めて聴くなら</a>
+      <a href="{{ '/episodes/' | relative_url }}">全エピソード</a>
+      <a href="{{ '/guests/' | relative_url }}">出演者</a>
     </nav>
   </div>
 </header>

@@ -3,7 +3,7 @@
 {% assign card_post = site.posts | where: "slug", include.slug | first %}
 {% if card_ep and card_post %}
 <article class="ep-card">
-  <a class="ep-card-link" href="{{ card_post.url | prepend:site.github.url }}">
+  <a class="ep-card-link" href="{{ card_post.url | relative_url }}">
     {% include episode-visual.html ep=card_ep %}
     <span class="ep-card-body">
       <span class="ep-card-title">{{ card_ep.subtitle | escape }}</span>
@@ -26,7 +26,7 @@
   </a>
   {% if card_post.questions %}
     {% comment %}Its own link, outside the card's: it opens the episode at the moment that answers the showing question.{% endcomment %}
-    {% assign card_url = card_post.url | prepend:site.github.url %}
+    {% assign card_url = card_post.url | relative_url %}
     {% assign first_question = card_post.questions | first %}
     <a class="ep-card-q" data-question-flip href="{% include question-url.html url=card_url slug=card_post.slug question=first_question index=1 %}">
       <span class="ep-card-q-icon" aria-hidden="true">Q</span>

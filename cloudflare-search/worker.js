@@ -11,7 +11,7 @@ const HTML = `<!doctype html>
 <main class="main"><div class="container search-card"><div class="card"><div class="card-header"><h1 class="card-heading">横断検索</h1><p class="search-note">校正済み文字起こし、タイトル、概要、ショーノートを検索します。</p><div id="meta"></div></div><div class="card-body" id="results"></div></div><div class="player" id="player"></div></div></main>
 <script>
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const highlight=(text,q)=>esc(text).replaceAll(esc(q),'<mark>'+esc(q)+'</mark>');
+const highlight=(text,q)=>{const t=esc(q);return t?esc(text).replaceAll(t,()=>'<mark>'+t+'</mark>'):esc(text);};
 document.querySelector('#results').addEventListener('click',e=>{const button=e.target.closest('.play');if(!button)return;const iframe=document.createElement('iframe');iframe.src='https://open.spotify.com/embed/episode/'+encodeURIComponent(button.dataset.spotify)+'?utm_source=generator&t='+Math.floor(Number(button.dataset.start));iframe.width='100%';iframe.height='152';iframe.title='Spotify episode player';iframe.allow='autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture';iframe.loading='eager';iframe.style.border='0';document.querySelector('#player').replaceChildren(iframe);iframe.scrollIntoView({behavior:'smooth',block:'nearest'})});
 document.querySelector('#form').addEventListener('submit',async e=>{e.preventDefault();const q=document.querySelector('#q').value.trim();if(q.length<2)return;history.replaceState(null,'','/?q='+encodeURIComponent(q));
 const meta=document.querySelector('#meta'),results=document.querySelector('#results');meta.textContent='検索中…';results.innerHTML='';
@@ -25,7 +25,7 @@ document.querySelector('#year').textContent=new Date().getFullYear();
 const headers = {
   "content-type": "application/json; charset=utf-8",
   "cache-control": "no-store",
-  "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline' https://www.arkbfm.com; font-src https://www.arkbfm.com; img-src https://www.arkbfm.com; script-src 'self' 'unsafe-inline'; frame-src https://open.spotify.com; base-uri 'none'; frame-ancestors 'none'",
+  "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline' https://www.arkbfm.com; font-src https://www.arkbfm.com; img-src https://www.arkbfm.com; script-src 'self' 'sha256-k0E4aW4efuuM9cpf7wxTMbl5nE9cgQaGr5EoZ/g3y6E='; frame-src https://open.spotify.com; base-uri 'none'; frame-ancestors 'none'",
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
   "x-robots-tag": "noindex, nofollow, noarchive",
@@ -56,6 +56,7 @@ function timestamp(seconds) {
 const normalize = value => value.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 const semanticQuery = value => normalize(value).replace(/(?:について)?の?話(?:題)?$/, "").trim() || normalize(value);
 const quoted = value => `"${value.replaceAll('"', '""')}"`;
+const escapeLike = value => value.replace(/[\\%_]/g, "\\$&");
 const trigrams = value => {
   const chars = Array.from(normalize(value));
   return [...new Set(chars.slice(0, -2).map((_, index) => chars.slice(index, index + 3).join("")))];
@@ -197,7 +198,7 @@ async function search(env, query, timings = {}) {
     spelling.push(...corrections.map(row => normalized.replace(token, row.term)));
   }
   if (spelling.length) meaning = semanticQuery(spelling[0]);
-  const variants = [...new Set([query, ...spelling, ...aliasRows.results.flatMap(row => [row.term, row.replacement])])];
+  const variants = [...new Set([query, ...spelling.slice(0, 3), ...aliasRows.results.flatMap(row => [row.term, row.replacement])])].slice(0, 5);
   timings.prepare = performance.now() - prepareStart;
   const lexicalStart = performance.now();
   const groups = new Map();
@@ -210,10 +211,10 @@ async function search(env, query, timings = {}) {
   };
 
   const addLexicalVariant = async (variant, weight = 1) => {
-    const term = variant.length < 3 ? `%${variant}%` : quoted(variant);
+    const term = variant.length < 3 ? `%${escapeLike(variant)}%` : quoted(variant);
     const episodeSql = variant.length < 3
       ? `SELECT id episode,title,slug,published_at,actors,description,show_notes FROM episodes
-         WHERE title LIKE ? OR description LIKE ? OR show_notes LIKE ? LIMIT 100`
+         WHERE title LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR show_notes LIKE ? ESCAPE '\\' LIMIT 100`
       : `SELECT e.id episode,e.title,e.slug,e.published_at,e.actors,e.description,e.show_notes
          FROM episodes_fts f JOIN episodes e ON e.rowid=f.rowid
          WHERE episodes_fts MATCH ? ORDER BY bm25(episodes_fts,10.0,5.0,3.0) LIMIT 100`;
@@ -229,18 +230,18 @@ async function search(env, query, timings = {}) {
     });
 
     // These common short queries retain the same first 200 segment rowids as LIKE.
+    // Uncached 2-char queries skip full-table LIKE scans on segments to stay within D1's daily row-read budget;
+    // episode metadata, speaker search, and semantic vector search still cover them.
     const cacheTerm = variant.toLowerCase() === "ai" ? "AI" : variant;
     const useShortCache = variant.length < 3 && SHORT_SEGMENT_TERMS.has(cacheTerm);
+    if (variant.length < 3 && !useShortCache) return;
     const segmentSql = useShortCache
       ? `SELECT s.episode,e.title,e.slug,e.published_at,e.actors,e.description,s.spotify_id,s.part,s.start,s.speaker,s.text,s.speaker_turns
          FROM short_segment_hits h JOIN segments s ON s.rowid=h.segment_rowid JOIN episodes e ON e.id=s.episode
          WHERE h.term=? ORDER BY h.ordinal LIMIT 200`
-      : variant.length < 3
-        ? `SELECT s.episode,e.title,e.slug,e.published_at,e.actors,e.description,s.spotify_id,s.part,s.start,s.speaker,s.text,s.speaker_turns
-           FROM segments s JOIN episodes e ON e.id=s.episode WHERE s.text LIKE ? LIMIT 200`
-        : `SELECT s.episode,e.title,e.slug,e.published_at,e.actors,e.description,s.spotify_id,s.part,s.start,s.speaker,s.text,s.speaker_turns
-           FROM segments_fts f JOIN segments s ON s.rowid=f.rowid JOIN episodes e ON e.id=s.episode
-           WHERE segments_fts MATCH ? ORDER BY bm25(segments_fts) LIMIT 200`;
+      : `SELECT s.episode,e.title,e.slug,e.published_at,e.actors,e.description,s.spotify_id,s.part,s.start,s.speaker,s.text,s.speaker_turns
+         FROM segments_fts f JOIN segments s ON s.rowid=f.rowid JOIN episodes e ON e.id=s.episode
+         WHERE segments_fts MATCH ? ORDER BY bm25(segments_fts) LIMIT 200`;
     const segmentRows = await env.DB.prepare(segmentSql).bind(useShortCache ? cacheTerm : term).all();
     segmentRows.results.forEach((row, index) => {
       const item = group(row);
@@ -402,7 +403,7 @@ const CAPTION_ORIGINS = new Set([
 const CAPTION_BUCKET_SECONDS = 300;
 const CAPTION_LEAD_SECONDS = 5;
 // The longest moment (?ep=&t=&e=) served at once; the page asks for a longer one in pieces.
-const CAPTION_MAX_SPAN_SECONDS = 1800;
+const CAPTION_MAX_SPAN_SECONDS = 300;
 const CAPTION_CACHE_TTL_SECONDS = 86400;
 const CAPTION_BROWSER_TTL_SECONDS = 3600;
 const CAPTION_MISSING_TTL_SECONDS = 300;
@@ -412,6 +413,7 @@ const CAPTION_VERSION_TTL_MS = 60000;
 const CLIP_ID = /^[0-9A-Za-z_.-]{1,40}\.c?\d{1,4}$/;
 const EPISODE_SLUG = /^[0-9A-Za-z_.-]{1,40}$/;
 let captionVersion = { value: null, at: -Infinity };
+let searchVersion = { value: null, at: -Infinity };
 
 function captionHeaders(origin, cacheControl) {
   return {
@@ -560,6 +562,18 @@ async function captions(request, env, ctx) {
     `public, max-age=${found ? CAPTION_BROWSER_TTL_SECONDS : CAPTION_MISSING_TTL_SECONDS}`, { "x-caption-cache": "MISS" });
 }
 
+async function searchCacheVersion(env) {
+  if (Date.now() - searchVersion.at < CAPTION_VERSION_TTL_MS) return searchVersion.value;
+  try {
+    const row = await env.DB.prepare("SELECT version FROM search_cache_version WHERE id=1").first();
+    searchVersion = { value: row?.version || null, at: Date.now() };
+  } catch (error) {
+    console.error("search cache version unavailable", error);
+    return null;
+  }
+  return searchVersion.value;
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -569,6 +583,14 @@ export default {
     }
     if (request.method !== "POST" || url.pathname !== "/api/search") {
       return new Response("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+    }
+
+    const origin = request.headers.get("origin");
+    if (origin && origin !== url.origin) {
+      return json({ error: "許可されていない参照元です" }, 403);
+    }
+    if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
+      return json({ error: "Content-Type は application/json が必要です" }, 415);
     }
 
     const rate = await env.SEARCH_RATE_LIMIT.limit({ key: request.headers.get("cf-connecting-ip") || "unknown" });
@@ -585,19 +607,11 @@ export default {
     }
 
     // A D1 generation change makes old entries unreachable across data centers.
-    let cacheVersion;
-    try {
-      const versionRows = await env.DB.prepare(
-        "SELECT version FROM search_cache_version WHERE id=1"
-      ).all();
-      cacheVersion = versionRows.results[0]?.version;
-    } catch (error) {
-      console.error("search cache version unavailable", error);
-    }
+    const cacheVersion = await searchCacheVersion(env);
     const cache = cacheVersion ? globalThis.caches?.default : undefined;
     const cacheUrl = new URL(request.url);
     cacheUrl.pathname = "/__search_cache/v2";
-    cacheUrl.search = new URLSearchParams({ v: cacheVersion, q: query }).toString();
+    cacheUrl.search = new URLSearchParams({ v: cacheVersion, q: normalize(query) }).toString();
     const cacheKey = new Request(cacheUrl.toString(), { method: "GET" });
     const cacheStart = performance.now();
     let cached;

@@ -32,6 +32,7 @@ export function subtitleKey(subtitle) {
 function subtitlesAgree(a, b) {
   const x = subtitleKey(a);
   const y = subtitleKey(b);
+  if (!x || !y) return x === y;
   return x.startsWith(y) || y.startsWith(x);
 }
 
@@ -60,8 +61,15 @@ export function createResolver(pages, { siteBase, overrides = {} } = {}) {
 
   return function resolve({ title, guid }) {
     if (guid && Object.prototype.hasOwnProperty.call(overrides, guid)) {
-      const url = overrides[guid];
-      return typeof url === "string" && /^https:\/\//.test(url) ? { url, by: "override" } : { reason: "override keeps the original link" };
+      const raw = overrides[guid];
+      let validUrl = null;
+      if (typeof raw === "string") {
+        try {
+          const parsed = new URL(raw);
+          if (parsed.protocol === "https:") validUrl = parsed.href;
+        } catch {}
+      }
+      return validUrl ? { url: validUrl, by: "override" } : { reason: "override keeps the original link" };
     }
     const episode = parseEpisodeTitle(title);
     if (!episode) return { reason: "title has no episode number" };

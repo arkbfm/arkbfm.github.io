@@ -10,8 +10,12 @@ import argparse
 import json
 from pathlib import Path
 import re
+import sys
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from build_site_data import load_actors  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,20 +32,6 @@ WIDTH, HEIGHT = 1200, 630
 TEAL = (41, 189, 157)
 INK = (12, 46, 39)
 WHITE = (255, 255, 255)
-
-
-def load_actors() -> dict[str, dict]:
-    config = (ROOT / "_config.yml").read_text(encoding="utf-8-sig")
-    block = re.search(r"^actors:\n((?:[ \t]+.*\n|\n)+)", config, re.MULTILINE).group(1)
-    actors: dict[str, dict] = {}
-    current = None
-    for line in block.splitlines():
-        if re.match(r"^  \S", line):
-            current = line.strip().rstrip(":")
-            actors[current] = {}
-        elif current and (match := re.match(r"^\s{4}(\w+):\s*(.*)$", line)):
-            actors[current][match.group(1)] = match.group(2).strip()
-    return actors
 
 
 def ja_font(size: int) -> ImageFont.FreeTypeFont:

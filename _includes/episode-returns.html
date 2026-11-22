@@ -8,7 +8,7 @@
         <span class="ep-badge ep-badge-new">初登場</span>{{ guest.name | default: comeback.id | escape }}さん
       {% else %}
         {% assign prev_post = site.posts | where: "slug", comeback.prev | first %}
-        <span class="ep-badge">{{ comeback.gap }}</span>{{ guest.name | default: comeback.id | escape }}さん、{{ comeback.count }}回目の出演{% if prev_post %}（前回 <a href="{{ prev_post.url | prepend:site.github.url }}">Ep.{{ comeback.prev | replace: '_', '.' }}</a>）{% endif %}
+        <span class="ep-badge">{{ comeback.gap }}</span>{{ guest.name | default: comeback.id | escape }}さん、{{ comeback.count }}回目の出演{% if prev_post %}（前回 <a href="{{ prev_post.url | relative_url }}">Ep.{{ comeback.prev | replace: '_', '.' }}</a>）{% endif %}
       {% endif %}
     </li>
   {% endfor %}

@@ -9,7 +9,7 @@ permalink: /episodes/
   <section class="discovery-section">
     <p class="discovery-kicker">アーカイブ</p>
     <h1 class="page-title">全エピソード</h1>
-    <p class="discovery-section-lead">新しい回から順に{{ site.posts.size }}本。<a href="{{ '/guests/' | prepend:site.github.url }}">出演者一覧</a>からも探せます。</p>
+    <p class="discovery-section-lead">新しい回から順に{{ site.posts.size }}本。<a href="{{ '/guests/' | relative_url }}">出演者一覧</a>からも探せます。</p>
     {% assign years = site.posts | group_by_exp: "post", "post.date | date: '%Y'" %}
     {% comment %}Filled in by the script below; without JavaScript the year links still work.{% endcomment %}
     <div class="archive-tools">

@@ -1,0 +1,32 @@
+name: Check site and Workers
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check static site data and assets consistency
+        run: python3 scripts/check_site.py
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Test cloudflare-search Worker
+        run: node --test cloudflare-search/worker.test.mjs
+
+      - name: Test cloudflare-rss Worker
+        working-directory: cloudflare-rss
+        run: |
+          npm ci
+          npm test

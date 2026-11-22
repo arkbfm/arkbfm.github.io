@@ -149,3 +149,12 @@ test("the diff check itself catches changes outside the links", () => {
     assert.ok(compareFeeds(sample, doc).errors.length > 0, `case ${i} must be reported`);
   }
 });
+
+test("empty subtitle does not match a titled episode and malformed override URL is rejected", () => {
+  const custom = createResolver(
+    [{ title: "Ep. 200 Real Subtitle (ゲスト,あらB)", url: "/episode/200" }],
+    { siteBase: SITE, overrides: { "bad-override": "https://not a valid url\n" } },
+  );
+  assert.match(custom({ title: "Ep. 200 (ゲスト,あらB)", guid: "g-200" }).reason, /subtitle differs/);
+  assert.match(custom({ title: "Ep. 200 Real Subtitle", guid: "bad-override" }).reason, /override keeps/);
+});

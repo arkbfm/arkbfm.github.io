@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 const source = readFileSync(new URL("worker.js", import.meta.url), "utf8");
@@ -155,10 +156,10 @@ assert.deepEqual(worker.parseCaptionRequest(new URLSearchParams("c=118.5.2")), {
 assert.equal(worker.parseCaptionRequest(new URLSearchParams("ep=118.5&t=1&e=2")).episode, "118.5");
 assert.deepEqual(worker.parseCaptionRequest(new URLSearchParams("ep=9&t=10&e=70")),
   { episode: "9", part: 0, start: 10, end: 70 });
-assert.deepEqual(worker.parseCaptionRequest(new URLSearchParams("ep=9&p=2&t=10&e=1810")),
-  { episode: "9", part: 1, start: 10, end: 1810 });
+assert.deepEqual(worker.parseCaptionRequest(new URLSearchParams("ep=9&p=2&t=10&e=310")),
+  { episode: "9", part: 1, start: 10, end: 310 });
 for (const bad of ["", "c=", "c=9", "c=../9.1", "c=9.1&ep=9&t=1&e=2", "ep=9&t=1", "ep=9&t=-1&e=5",
-  "ep=9&t=1.5&e=5", "ep=9&t=10&e=10", "ep=9&t=0&e=1801", "ep=9&p=0&t=1&e=2", "ep=9&p=10&t=1&e=2", "ep=a/b&t=1&e=2"]) {
+  "ep=9&t=1.5&e=5", "ep=9&t=10&e=10", "ep=9&t=0&e=301", "ep=9&p=0&t=1&e=2", "ep=9&p=10&t=1&e=2", "ep=a/b&t=1&e=2"]) {
   assert(worker.parseCaptionRequest(new URLSearchParams(bad)).error, `should reject ${bad}`);
 }
 
@@ -284,17 +285,33 @@ console.log("caption slicing checks passed");
 }
 
 {
-  // The search API and page are unchanged and keep their own rate limit.
+  // The search API and page are unchanged and keep their own rate limit, plus origin/content-type checks and CSP hash.
   const searchWorker = await loadWorker();
   const env = captionEnv({ SEARCH_RATE_LIMIT: { limit: async () => ({ success: false }) } });
   let response = await searchWorker.default.fetch(new Request("https://search.arkbfm.com/api/search",
-    { method: "POST", body: JSON.stringify({ q: "映画" }) }), env, {});
+    { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ q: "映画" }) }), env, {});
   assert.equal(response.status, 429);
   assert.equal(env.calls.caption, 0);
+  // Cross-origin POST is rejected before rate limit.
+  response = await searchWorker.default.fetch(new Request("https://search.arkbfm.com/api/search",
+    { method: "POST", headers: { origin: "https://evil.example", "content-type": "application/json" },
+      body: JSON.stringify({ q: "映画" }) }), env, {});
+  assert.equal(response.status, 403);
+  // Non-JSON Content-Type (e.g. text/plain CSRF) is rejected.
+  response = await searchWorker.default.fetch(new Request("https://search.arkbfm.com/api/search",
+    { method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify({ q: "映画" }) }), env, {});
+  assert.equal(response.status, 415);
   response = await searchWorker.default.fetch(new Request("https://search.arkbfm.com/api/search"), env, {});
   assert.equal(response.status, 404);
   response = await searchWorker.default.fetch(new Request("https://search.arkbfm.com/"), env, {});
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type"), /text\/html/);
+  const html = await response.text();
+  const scriptBody = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+  assert(scriptBody, "inline script expected");
+  const expectedHash = `sha256-${createHash("sha256").update(scriptBody, "utf8").digest("base64")}`;
+  const csp = response.headers.get("content-security-policy");
+  assert(csp.includes(`'${expectedHash}'`), `CSP script-src hash mismatch: expected ${expectedHash}`);
+  assert(!csp.includes("script-src 'self' 'unsafe-inline'"), "script-src must not allow unsafe-inline");
 }
 console.log("caption API checks passed");

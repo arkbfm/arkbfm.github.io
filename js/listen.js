@@ -431,7 +431,7 @@
   // data from scripts/build_captions.py), fetched once per clip in this visit. A moment without a question id
   // (?ep=&t=&e=) is asked for in pieces of at most CAPTION_SPAN seconds, the Worker's limit.
   var captionBase = root.getAttribute('data-captions');
-  var CAPTION_SPAN = 1800;
+  var CAPTION_SPAN = 300;
   var captionFiles = {};
 
   // Null when there are no captions there; a rejection when they could not be fetched just now.
@@ -1021,8 +1021,16 @@
       })
       .catch(function () { /* the feed still works, without following subjects */ });
     data.themes = data.themes || [];
-    data.clips = data.clips.filter(function (item) { return playable(fromItem(item)); });
-    data.clips.forEach(function (item) { clipsById[item.i] = fromItem(item); });
+    var playableClips = [];
+    for (var clipIndex = 0; clipIndex < data.clips.length; clipIndex += 1) {
+      var rawItem = data.clips[clipIndex];
+      var parsedClip = fromItem(rawItem);
+      if (playable(parsedClip)) {
+        playableClips.push(rawItem);
+        clipsById[rawItem.i] = parsedClip;
+      }
+    }
+    data.clips = playableClips;
     data.themes.forEach(function (item) { item.clips = item.clips.filter(function (id) { return clipsById[id]; }); });
     buildThemeSheet();
     stats(0);

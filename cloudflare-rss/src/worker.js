@@ -18,7 +18,13 @@ const KEEP_SECONDS = 30 * 24 * 3600;   // how long the Cache API may hold the la
 function settings(env) {
   const number = (value, fallback) => (Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : fallback);
   let overrides = env.LINK_OVERRIDES ?? {};
-  if (typeof overrides === "string") overrides = overrides.trim() ? JSON.parse(overrides) : {};
+  if (typeof overrides === "string") {
+    try {
+      overrides = overrides.trim() ? JSON.parse(overrides) : {};
+    } catch {
+      throw new FeedError("invalid LINK_OVERRIDES JSON");
+    }
+  }
   return {
     sourceUrl: env.SOURCE_FEED_URL,
     siteIndexUrl: env.SITE_INDEX_URL,
@@ -48,8 +54,31 @@ async function fetchBytes(url, { timeoutMs, maxBytes, accept, ifNoneMatch }) {
   if (!response.ok) throw new FeedError(`${url} answered ${response.status}`);
   const length = Number(response.headers.get("content-length"));
   if (length > maxBytes) throw new FeedError(`${url} is ${length} bytes, over the ${maxBytes} byte limit`);
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.length > maxBytes) throw new FeedError(`${url} is over the ${maxBytes} byte limit`);
+  const reader = response.body?.getReader();
+  let bytes;
+  if (reader) {
+    const chunks = [];
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new FeedError(`${url} is over the ${maxBytes} byte limit`);
+      }
+      chunks.push(value);
+    }
+    bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+  } else {
+    bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.length > maxBytes) throw new FeedError(`${url} is over the ${maxBytes} byte limit`);
+  }
   return { bytes, etag: response.headers.get("etag") };
 }
 
