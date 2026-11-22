@@ -36,7 +36,9 @@ def chunks(segments: list[dict]):
         if chunk and (segment.get("part", 1) != chunk[0].get("part", 1)
                       or sum(len(item["text"]) for item in chunk) >= CHUNK_CHARS):
             yield chunk
-            chunk = []
+            # Keep 1-segment overlap within the same audio part so topic transitions across boundaries stay searchable.
+            overlap = [chunk[-1]] if len(chunk) > 1 and segment.get("part", 1) == chunk[0].get("part", 1) else []
+            chunk = overlap
         chunk.append(segment)
     if chunk:
         yield chunk
@@ -66,14 +68,96 @@ def frontmatter(source: str, key: str) -> str:
     return match.group(1).strip().strip('"') if match else ""
 
 
+def parse_chapters(body: str) -> list[tuple[int, int, str]]:
+    """Extract (part_1based, start_seconds, heading_title) from ## HH:MM:SS headings."""
+    chapters: list[tuple[int, int, str]] = []
+    part = 1
+    for heading in re.findall(r"^##\s+(.+)$", body, re.MULTILINE):
+        m = re.match(r"^(\d{1,2}):(\d{2}):(\d{2})\s+(.+)$", heading.strip())
+        if not m:
+            continue
+        start = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
+        if chapters and start < chapters[-1][1] and chapters[-1][0] == part:
+            part += 1
+        title = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", m.group(4)).strip()
+        chapters.append((part, start, title))
+    return chapters
+
+
+def chapter_at(chapters: list[tuple[int, int, str]], part: int, start: float) -> str:
+    found = ""
+    for ch_part, ch_start, ch_title in chapters:
+        if ch_part == part and ch_start <= start:
+            found = ch_title
+    return found
+
+
+def hms_to_seconds(value: str) -> int:
+    parts = [int(p) for p in str(value).split(":") if p.isdigit()]
+    if len(parts) == 3:
+        return parts[0] * 3600 + parts[1] * 60 + parts[2]
+    if len(parts) == 2:
+        return parts[0] * 60 + parts[1]
+    return parts[0] if parts else 0
+
+
+def headline_question_entries(source: str) -> list[dict]:
+    front = source.split("---", 2)[1] if "---" in source else ""
+    found: list[dict] = []
+    current: dict = {}
+    in_q = False
+    for line in front.splitlines():
+        if line.startswith("questions:"):
+            in_q = True
+            continue
+        if in_q:
+            if line and not line.startswith(" "):
+                break
+            if line.startswith("  - "):
+                if current.get("text"):
+                    found.append(current)
+                current = {}
+                kv = line[4:].split(":", 1)
+                if len(kv) == 2:
+                    current[kv[0].strip()] = kv[1].strip().strip("\"'")
+            elif line.startswith("    "):
+                kv = line.strip().split(":", 1)
+                if len(kv) == 2:
+                    current[kv[0].strip()] = kv[1].strip().strip("\"'")
+    if current.get("text"):
+        found.append(current)
+    return found
+
+
+def load_chapter_question_entries() -> dict[str, list[dict]]:
+    path = ROOT / "_data" / "chapter_questions.json"
+    if not path.exists():
+        return {}
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    return {
+        slug: [q for q in qs if isinstance(q, dict) and not q.get("hidden") and q.get("text")]
+        for slug, qs in raw.items()
+    }
+
+
+def clean_notes(body: str) -> str:
+    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", body)
+    text = re.sub(r"https?://\S+", "", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
 def main() -> None:
     cache_version = secrets.token_hex(16)
     manifest = json.loads((TRANSCRIPTS / "manifest.json").read_text(encoding="utf-8"))
     manifest_posts = {episode["post"] for episode in manifest["episodes"]}
+    chapter_q_map = load_chapter_question_entries()
     rows = []
+    segment_contexts = []
+    question_documents = []
     segment_keys = set()
     episode_audio = {}
     episode_rows = []
+    episode_vector_texts = {}
     for episode in manifest["episodes"]:
         path = TRANSCRIPTS / "proofread" / f"Ep{episode['id']}.json"
         if not path.exists():
@@ -86,12 +170,33 @@ def main() -> None:
         episode_audio[episode["id"]] = spotify_ids
         slug = re.sub(r"^\d{4}-\d{2}-\d{2}-|\.md$", "", Path(episode["post"]).name)
         body = post.split("---", 2)[-1]
+        chapters = parse_chapters(body)
+        q_entries = headline_question_entries(post) + chapter_q_map.get(slug, [])
+        questions = [q["text"] for q in q_entries]
+        for q_idx, q in enumerate(q_entries, 1):
+            question_documents.append({
+                "id": f"q:{episode['id']}:{q_idx}",
+                "text": f"{episode['title']} | {q['text']}",
+                "metadata": {
+                    "kind": "question",
+                    "episode": episode["id"],
+                    "part": int(q.get("part") or 1),
+                    "start": hms_to_seconds(q.get("time", "0")),
+                },
+            })
+        show_notes_with_q = (body + "\n" + "\n".join(questions)) if questions else body
         actor_block = re.search(r"^actor_ids:\s*\n((?:\s+- .+\n?)+)", post, re.MULTILINE)
         actors = ", ".join(re.findall(r"^\s+-\s+(.+)$", actor_block.group(1), re.MULTILINE)) if actor_block else ""
         episode_rows.append((
             episode["id"], episode["title"], slug, frontmatter(post, "description"),
-            body, episode["date"][:10], actors,
+            show_notes_with_q, episode["date"][:10], actors,
         ))
+        episode_vector_texts[episode["id"]] = "\n".join(filter(None, [
+            episode["title"],
+            frontmatter(post, "description"),
+            " / ".join(questions),
+            clean_notes(body),
+        ]))[:2000]
         for chunk_id, chunk in enumerate(chunks(transcript["segments"])):
             key = (episode["id"], chunk_id)
             assert key not in segment_keys, f"duplicate segment: {key}"
@@ -105,13 +210,19 @@ def main() -> None:
                 if name and name not in names:
                     names.append(name)
             speaker_name = " / ".join(names) if names else None
+            part_num = int(chunk[0].get("part", 1))
+            chunk_start = float(chunk[0]["start"])
+            ch_title = chapter_at(chapters, part_num, chunk_start)
+            chunk_text = " ".join(segment["text"] for segment in chunk)
+            context_prefix = " | ".join(filter(None, [episode["title"], ch_title, speaker_name]))
+            segment_contexts.append(f"{context_prefix}\n{chunk_text}" if context_prefix else chunk_text)
             rows.append((
                 episode["id"], episode["title"], episode["post"],
-                spotify_ids[min(int(chunk[0].get("part", 1)) - 1, len(spotify_ids) - 1)],
-                int(chunk[0].get("part", 1)), chunk_id,
-                float(chunk[0]["start"]), float(chunk[-1]["end"]),
+                spotify_ids[min(part_num - 1, len(spotify_ids) - 1)],
+                part_num, chunk_id,
+                chunk_start, float(chunk[-1]["end"]),
                 speaker_name,
-                " ".join(segment["text"] for segment in chunk),
+                chunk_text,
                 speaker_turns(chunk, identities),
             ))
 
@@ -121,12 +232,21 @@ def main() -> None:
             continue
         post = post_path.read_text(encoding="utf-8-sig")
         slug = re.sub(r"^\d{4}-\d{2}-\d{2}-|\.md$", "", post_path.name)
+        body = post.split("---", 2)[-1]
+        q_entries = headline_question_entries(post) + chapter_q_map.get(slug, [])
+        questions = [q["text"] for q in q_entries]
+        show_notes_with_q = (body + "\n" + "\n".join(questions)) if questions else body
         actor_block = re.search(r"^actor_ids:\s*\n((?:\s+- .+\n?)+)", post, re.MULTILINE)
         actors = ", ".join(re.findall(r"^\s+-\s+(.+)$", actor_block.group(1), re.MULTILINE)) if actor_block else ""
+        title = frontmatter(post, "title")
+        desc = frontmatter(post, "description")
         episode_rows.append((
-            slug, frontmatter(post, "title"), slug, frontmatter(post, "description"),
-            post.split("---", 2)[-1], frontmatter(post, "date")[:10], actors,
+            slug, title, slug, desc,
+            show_notes_with_q, frontmatter(post, "date")[:10], actors,
         ))
+        episode_vector_texts[slug] = "\n".join(filter(None, [
+            title, desc, " / ".join(questions), clean_notes(body),
+        ]))[:2000]
 
     assert rows, "no proofread transcript segments found"
     assert len({row[0] for row in episode_rows}) == len(episode_rows), "duplicate episode id"
@@ -194,14 +314,14 @@ def main() -> None:
         )
         output.write("SELECT count(*) AS episodes FROM episodes;\n")
     documents = [
-        {"id": f"s:{row[0]}:{row[5]}", "text": row[9],
+        {"id": f"s:{row[0]}:{row[5]}", "text": ctx_text,
          "metadata": {"kind": "segment", "episode": row[0], "segment_id": row[5]}}
-        for row in rows
+        for row, ctx_text in zip(rows, segment_contexts)
     ] + [
-        {"id": f"e:{row[0]}", "text": "\n".join((row[1], row[3], row[4]))[:2000],
+        {"id": f"e:{row[0]}", "text": episode_vector_texts[row[0]],
          "metadata": {"kind": "episode", "episode": row[0]}}
         for row in episode_rows
-    ]
+    ] + question_documents
     with OUTPUT.open("a", encoding="utf-8") as output:
         # Full imports already approach D1's 100k daily row-write allowance.
         # Build the vocabulary indexes separately after the next quota reset.

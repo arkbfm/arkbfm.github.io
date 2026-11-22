@@ -7,6 +7,17 @@ const worker = await import(`data:text/javascript;base64,${Buffer.from(source).t
 
 assert.equal(worker.normalize(" ＶＲ　の話 "), "vr の話");
 assert.equal(worker.semanticQuery("VRについての話"), "vr");
+assert.equal(worker.semanticQuery("AIというテーマについて話していた回"), "ai");
+assert.deepEqual(worker.extractSpeakerHints("ピジェさんが映画について話していた回"), ["ピジェ"]);
+assert.equal(worker.isNaturalSentence("映画"), false);
+assert.equal(worker.isNaturalSentence("ピジェさんが映画について話していた回"), true);
+assert.deepEqual(
+  await worker.parseNaturalQuery({
+    AI: { run: async () => ({ response: '{"speaker":"ピジェ","topic":"映画","keywords":["映画","感想"]}' }) },
+  }, "ピジェさんが映画について話していた回"),
+  { speaker: "ピジェ", topic: "映画", keywords: ["映画", "感想"] },
+);
+assert.equal(await worker.parseNaturalQuery({ AI: { run: async () => { throw new Error("should not run"); } } }, "映画"), null);
 assert.deepEqual(worker.trigrams("VRの話"), ["vrの", "rの話"]);
 assert(worker.fuzzyTrigrams("VZの話").includes("vの話"));
 assert.equal(worker.editDistance("vz", "vr"), 1);

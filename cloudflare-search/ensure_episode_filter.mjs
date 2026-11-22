@@ -25,16 +25,18 @@ if (vectors.length < 200) throw new Error(`Only ${vectors.length} episode vector
 if (vectors.some(line => JSON.parse(line).metadata.kind !== 'episode')) {
   throw new Error('Episode vector metadata is inconsistent');
 }
-const hasKindIndex = async () => (await api('/metadata_index/list')).metadataIndexes
-  .some(index => index.propertyName === 'kind' && String(index.indexType).toLowerCase() === 'string');
-if (!await hasKindIndex()) {
-  await api('/metadata_index/create', { method: 'POST',
-    body: JSON.stringify({ propertyName: 'kind', indexType: 'string' }) });
-  console.log('Created kind metadata index');
-  for (let attempt = 0; attempt < 30 && !await hasKindIndex(); attempt++) {
-    await new Promise(resolve => setTimeout(resolve, 2000));
+const hasMetadataIndex = async name => (await api('/metadata_index/list')).metadataIndexes
+  .some(index => index.propertyName === name && String(index.indexType).toLowerCase() === 'string');
+for (const prop of ['kind', 'episode']) {
+  if (!await hasMetadataIndex(prop)) {
+    await api('/metadata_index/create', { method: 'POST',
+      body: JSON.stringify({ propertyName: prop, indexType: 'string' }) });
+    console.log(`Created ${prop} metadata index`);
+    for (let attempt = 0; attempt < 30 && !await hasMetadataIndex(prop); attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 2000));
+    }
+    if (!await hasMetadataIndex(prop)) throw new Error(`${prop} metadata index did not become ready`);
   }
-  if (!await hasKindIndex()) throw new Error('kind metadata index did not become ready');
 }
 await api('/upsert', { method: 'POST', body: vectors.join('\n') + '\n',
   contentType: 'application/x-ndjson' });
