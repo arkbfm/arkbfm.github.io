@@ -20,6 +20,7 @@ the face can switch mid-line.
     cd cloudflare-search; npx wrangler d1 execute arkbfm-search --remote --file=captions.sql
 """
 
+import argparse
 import bisect
 import json
 import re
@@ -247,11 +248,191 @@ def buckets_of(slug: str, lines: list[list], turns: list[list]) -> list[tuple]:
     return result
 
 
+def merge_spans(spans: list[list[int]] | list[tuple[int, int]]) -> list[tuple[int, int]]:
+    clean = sorted((int(a), int(b)) for a, b in spans if int(b) > int(a))
+    if not clean:
+        return []
+    merged = [clean[0]]
+    for a, b in clean[1:]:
+        pa, pb = merged[-1]
+        if a <= pb:
+            if b > pb:
+                merged[-1] = (pa, b)
+        else:
+            merged.append((a, b))
+    return merged
+
+
+def subtract_spans(total_len: int, excluded: list[list[int]] | list[tuple[int, int]]) -> list[tuple[int, int]]:
+    if total_len <= 0:
+        return []
+    merged = merge_spans([(max(0, a), min(total_len, b)) for a, b in excluded])
+    keep: list[tuple[int, int]] = []
+    cur = 0
+    for a, b in merged:
+        if a > cur:
+            keep.append((cur, a))
+        if b > cur:
+            cur = b
+    if cur < total_len:
+        keep.append((cur, total_len))
+    return keep
+
+
+def load_segments(slug: str, data: dict, *, hide_unclear: bool = False) -> tuple[list[dict], dict | None]:
+    """Load speaker-aligned segments from transcripts/turns/Ep<slug>.json when available,
+    falling back to proofread segments (and speaker_segments). When hide_unclear is True,
+    unclear_spans portions (or unclear proofread segments in fallback) are excluded."""
+    turns_path = TRANSCRIPTS / "turns" / f"Ep{slug}.json"
+    if turns_path.exists():
+        turns_data = json.loads(turns_path.read_text(encoding="utf-8"))
+        segments: list[dict] = []
+        for turn in turns_data.get("turns", []):
+            text = turn.get("text") or ""
+            if not text.strip():
+                continue
+            part = int(turn.get("part", 1))
+            start, end = float(turn["start"]), float(turn["end"])
+            speaker = turn.get("speaker")
+            unclear = turn.get("unclear_spans") if hide_unclear else None
+            if unclear:
+                total_len = len(text)
+                for r0, r1 in subtract_spans(total_len, unclear):
+                    sub_text = text[r0:r1]
+                    if not sub_text.strip():
+                        continue
+                    segments.append({
+                        "part": part,
+                        "start": start + (end - start) * (r0 / total_len),
+                        "end": start + (end - start) * (r1 / total_len),
+                        "speaker": speaker,
+                        "text": sub_text,
+                        "speaker_aligned": True,
+                    })
+            else:
+                segments.append({
+                    "part": part,
+                    "start": start,
+                    "end": end,
+                    "speaker": speaker,
+                    "text": text,
+                    "speaker_aligned": True,
+                })
+        return segments, turns_data
+
+    # Word-aligned speaker pieces have real speech times; older transcripts fall back
+    # to the original ASR segment and the diarization overlap calculation below.
+    segments = []
+    for segment in data.get("segments", []):
+        if hide_unclear and segment.get("quality_status") == "unclear":
+            continue
+        part = int(segment.get("part", 1))
+        aligned = bool(segment.get("speaker_segments"))
+        for piece in (segment.get("speaker_segments") or [segment]):
+            segments.append(dict(piece, part=part, speaker_aligned=aligned))
+    return segments, None
+
+
+def build_episode_captions(
+    slug: str,
+    data: dict,
+    spans: list[tuple[int, int, int]],
+    actors: dict,
+    *,
+    hide_unclear: bool = False,
+    margin: float = MARGIN_SECONDS,
+) -> tuple[dict, list[list], list[list], bool]:
+    """Build caption speakers, lines, and voice changes for one episode's spans."""
+    identities = data.get("speaker_identities", {})
+    turns = Turns(slug, data)
+    speakers, keys = {}, {}
+
+    def key_of(label: str | None) -> str | None:
+        """The caption file's speaker key for a transcript label, or None when not a confirmed performer."""
+        identity = identities.get(label or "", {})
+        if identity.get("status") != "confirmed" or not identity.get("actor_id"):
+            return None
+        actor_id = identity["actor_id"]
+        if actor_id not in keys:
+            keys[actor_id] = f"s{len(keys)}"
+            actor = actors.get(actor_id, {})
+            speakers[keys[actor_id]] = [actor.get("name") or identity.get("name", ""), actor.get("image_url", ""),
+                                        identity.get("role") == "host"]
+        return keys[actor_id]
+
+    segments, turns_data = load_segments(slug, data, hide_unclear=hide_unclear)
+    lines = []
+    for segment in segments:
+        part = int(segment.get("part", 1)) - 1
+        start, end = float(segment["start"]), float(segment["end"])
+        if not any(p == part and start < high + margin and end > low - margin for p, low, high in spans):
+            continue
+        fallback = key_of(segment.get("speaker"))
+        pieces = split_lines(segment.get("text", ""))
+        length = sum(len(piece.replace(BREAK, "")) for piece in pieces) or 1
+        at = start
+        for piece in pieces:
+            until = at + (end - start) * len(piece.replace(BREAK, "")) / length
+            # Keep only lines inside an answer span; a segment can straddle a span's edge.
+            if any(p == part and low - margin <= at < high for p, low, high in spans):
+                speaker = (fallback if segment.get("speaker_aligned") else
+                           key_of(turns.speaker(part, at, until)) or fallback) or ""
+                lines.append([part, round(at, 1), speaker, piece])
+            at = until
+
+    if not lines:
+        return {}, [], [], turns_data is not None
+
+    # Where the voice changes, so the page can switch the speaking face mid-line: [part, time, speaker],
+    # only when a different performer takes over.
+    changes = []
+    if turns.parts:
+        for part, low, high in spans:
+            previous = None
+            for at, label in turns.changes(part, low - margin, high):
+                key = key_of(label)
+                if key and key != previous:
+                    changes.append([part, round(at, 1), key])
+                    previous = key
+    elif turns_data is not None:
+        raw_turns = sorted(
+            turns_data.get("turns", []),
+            key=lambda item: (int(item.get("part", 1)), float(item["start"])),
+        )
+        for part, low, high in spans:
+            previous = None
+            for item in raw_turns:
+                if int(item.get("part", 1)) - 1 != part:
+                    continue
+                t_start, t_end = float(item["start"]), float(item["end"])
+                if t_start >= high:
+                    break
+                if t_end - t_start < MIN_TURN_SECONDS or t_end <= low - margin:
+                    continue
+                key = key_of(item.get("speaker"))
+                if key and key != previous:
+                    changes.append([part, round(max(low - margin, t_start), 1), key])
+                    previous = key
+
+    # The Worker joins buckets in order and the page looks lines up by time: keep each part time-ordered.
+    lines.sort(key=lambda line: (line[0], line[1]))
+    changes.sort(key=lambda turn: (turn[0], turn[1]))
+    return speakers, lines, changes, turns_data is not None
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Build cloudflare-search/captions.sql from transcripts.")
+    parser.add_argument("--hide-unclear", action="store_true",
+                        help="Exclude unclear_spans text from generated captions (default: show as before).")
+    parser.add_argument("--output", type=Path, default=OUTPUT,
+                        help=f"Output SQL path (default: {OUTPUT.relative_to(ROOT).as_posix()}).")
+    args = parser.parse_args()
+
     actors = load_actors()
     chapter_questions = json.loads(CHAPTER_QUESTIONS.read_text(encoding="utf-8"))
     clip_rows, speaker_rows, chunk_rows = [], [], []
     total = 0
+    turns_episodes = 0
     for path in sorted(POSTS.glob("*.md")):
         match = re.match(r"\d{4}-\d{2}-\d{2}-(.+)\.md$", path.name)
         if not match:
@@ -265,63 +446,13 @@ def main() -> None:
         if not spans:
             continue
         data = json.loads(transcript.read_text(encoding="utf-8"))
-        identities = data.get("speaker_identities", {})
-        turns = Turns(slug, data)
-
-        speakers, keys = {}, {}
-
-        def key_of(label: str | None) -> str | None:
-            """The caption file's speaker key for a transcript label, or None when not a confirmed performer."""
-            identity = identities.get(label or "", {})
-            if identity.get("status") != "confirmed" or not identity.get("actor_id"):
-                return None
-            actor_id = identity["actor_id"]
-            if actor_id not in keys:
-                keys[actor_id] = f"s{len(keys)}"
-                actor = actors.get(actor_id, {})
-                speakers[keys[actor_id]] = [actor.get("name") or identity.get("name", ""), actor.get("image_url", ""),
-                                            identity.get("role") == "host"]
-            return keys[actor_id]
-
-        lines = []
-        # Word-aligned speaker pieces have real speech times; older transcripts fall back
-        # to the original ASR segment and the diarization overlap calculation below.
-        segments = [dict(piece, part=segment.get("part", 1),
-                         speaker_aligned=bool(segment.get("speaker_segments")))
-                    for segment in data.get("segments", [])
-                    for piece in (segment.get("speaker_segments") or [segment])]
-        for segment in segments:
-            part = segment.get("part", 1) - 1
-            start, end = float(segment["start"]), float(segment["end"])
-            if not any(p == part and start < high + MARGIN_SECONDS and end > low - MARGIN_SECONDS for p, low, high in spans):
-                continue
-            fallback = key_of(segment.get("speaker"))
-            pieces = split_lines(segment.get("text", ""))
-            length = sum(len(piece.replace(BREAK, "")) for piece in pieces) or 1
-            at = start
-            for piece in pieces:
-                until = at + (end - start) * len(piece.replace(BREAK, "")) / length
-                # Keep only lines inside an answer span; a segment can straddle a span's edge.
-                if any(p == part and low - MARGIN_SECONDS <= at < high for p, low, high in spans):
-                    speaker = (fallback if segment.get("speaker_aligned") else
-                               key_of(turns.speaker(part, at, until)) or fallback) or ""
-                    lines.append([part, round(at, 1), speaker, piece])
-                at = until
+        speakers, lines, changes, used_turns = build_episode_captions(
+            slug, data, spans, actors, hide_unclear=args.hide_unclear
+        )
         if not lines:
             continue
-        # Where the voice changes, so the page can switch the speaking face mid-line: [part, time, speaker],
-        # only when a different performer takes over.
-        changes = []
-        for part, low, high in spans:
-            previous = None
-            for at, label in turns.changes(part, low - MARGIN_SECONDS, high):
-                key = key_of(label)
-                if key and key != previous:
-                    changes.append([part, round(at, 1), key])
-                    previous = key
-        # The Worker joins buckets in order and the page looks lines up by time: keep each part time-ordered.
-        lines.sort(key=lambda line: (line[0], line[1]))
-        changes.sort(key=lambda turn: (turn[0], turn[1]))
+        if used_turns:
+            turns_episodes += 1
         clip_rows += [(clip_id, slug, part, start, end)
                       for clip_id, part, start, end in clips_of(slug, front, chapter_questions.get(slug, []))]
         speaker_rows.append((slug, packed(speakers)))
@@ -353,9 +484,11 @@ def main() -> None:
         "INSERT INTO caption_cache_version (id,version) "
         f"VALUES (1,{quote(secrets.token_hex(16))}) ON CONFLICT(id) DO UPDATE SET version=excluded.version;",
     ]
-    OUTPUT.write_text("\n".join(statements) + "\n", encoding="utf-8", newline="\n")
-    print(f"{len(speaker_rows)} episodes, {len(clip_rows)} clips, {len(chunk_rows)} chunks, {total} caption lines, "
-          f"{OUTPUT.stat().st_size // 1024} KB -> {OUTPUT.relative_to(ROOT).as_posix()}")
+    args.output.write_text("\n".join(statements) + "\n", encoding="utf-8", newline="\n")
+    out_label = args.output.relative_to(ROOT).as_posix() if args.output.is_relative_to(ROOT) else str(args.output)
+    print(f"{len(speaker_rows)} episodes ({turns_episodes} from turns/), {len(clip_rows)} clips, "
+          f"{len(chunk_rows)} chunks, {total} caption lines, "
+          f"{args.output.stat().st_size // 1024} KB -> {out_label}")
 
 
 if __name__ == "__main__":
