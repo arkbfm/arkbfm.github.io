@@ -101,6 +101,10 @@ const contiguousLines = worker.labeledExcerpt(contiguousHit, ["検索語"]);
 assert.equal(contiguousLines[0].speaker, "ピジェ");
 assert.equal(contiguousLines[0].start, 20);
 assert.equal(contiguousLines[0].text, secondTurn);
+assert.deepEqual(
+  worker.labeledExcerpt({ text: "", speaker: null, start: 10, speaker_turns: "[]" }, ["検索語"]),
+  [{ speaker: null, start: 10, text: "" }],
+);
 console.log("word-aligned speaker pieces without added spaces passed");
 
 // Captions for the listening feed (GET /api/captions), against a real SQLite database standing in for D1.

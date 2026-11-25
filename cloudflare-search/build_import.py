@@ -37,7 +37,7 @@ def chunks(segments: list[dict]):
     chunk = []
     for segment in segments:
         if chunk and (segment.get("part", 1) != chunk[0].get("part", 1)
-                      or sum(len(item["text"]) for item in chunk) >= CHUNK_CHARS):
+                      or sum(item.get("raw_len", len(item["text"])) for item in chunk) >= CHUNK_CHARS):
             yield chunk
             # Keep 1-segment overlap within the same audio part so topic transitions across boundaries stay searchable.
             overlap = [chunk[-1]] if len(chunk) > 1 and segment.get("part", 1) == chunk[0].get("part", 1) else []
@@ -233,7 +233,8 @@ def prepare_episode_segments(
     excerpts_map: dict[tuple[str, int], list[str]],
     stats: dict | None = None,
 ) -> list[dict]:
-    """Attach turns/-derived speaker_segments and exclude unclear_spans (phrase mode) per segment."""
+    """Attach turns/-derived speaker_segments and exclude unclear_spans (phrase mode) per segment
+    while preserving raw_len and segment boundaries so (episode, segment_id, start, end) never shift."""
     segs_all = transcript.get("segments") or []
     if turns_doc is None:
         prepared: list[dict] = []
@@ -241,13 +242,10 @@ def prepare_episode_segments(
             if seg.get("quality_status") != "unclear":
                 prepared.append(seg)
                 continue
-            txt = str(seg["text"]).strip()
+            raw_text = str(seg["text"])
+            txt = raw_text.strip()
             clean_ranges, had_cut = _clean_ranges_for_segment(episode_id, seg, txt, excerpts_map, stats)
-            if not clean_ranges:
-                continue
-            clean_pieces = _slice_legacy_unclear(seg, clean_ranges, txt)
-            if not clean_pieces:
-                continue
+            clean_pieces = _slice_legacy_unclear(seg, clean_ranges, txt) if clean_ranges else []
             seg_text = "".join(
                 p["text"] + (" " if p["gap"] == 1 and idx < len(clean_pieces) - 1 else "")
                 for idx, p in enumerate(clean_pieces)
@@ -256,7 +254,8 @@ def prepare_episode_segments(
                 "part": int(seg.get("part", 1)),
                 "start": float(seg["start"]),
                 "end": float(seg["end"]),
-                "speaker": clean_pieces[0]["speaker"],
+                "raw_len": len(raw_text),
+                "speaker": clean_pieces[0]["speaker"] if clean_pieces else None,
                 "text": seg_text,
                 "speaker_segments": clean_pieces,
                 "had_unclear_cut": had_cut,
@@ -275,6 +274,7 @@ def prepare_episode_segments(
     for pnum, p_segs in segs_by_part.items():
         part_doc = parts_by_num.get(pnum, {})
         p_turns = turns_by_part.get(pnum, [])
+        p_raw_lens = [len(str(s["text"])) for s in p_segs]
         p_texts = [str(s["text"]).strip() for s in p_segs]
         p_surface = "".join(p_texts)
 
@@ -330,11 +330,11 @@ def prepare_episode_segments(
                 char_tot.append(trail_len)
 
         pos = 0
-        for seg, txt in zip(p_segs, p_texts):
+        for seg, txt, raw_len in zip(p_segs, p_texts, p_raw_lens):
             seg_len = len(txt)
             clean_ranges, had_cut = _clean_ranges_for_segment(episode_id, seg, txt, excerpts_map, stats)
+            clean_pieces: list[dict] = []
             if clean_ranges:
-                clean_pieces: list[dict] = []
                 for r0, r1 in clean_ranges:
                     idx = r0
                     while idx < r1:
@@ -353,19 +353,20 @@ def prepare_episode_segments(
                         })
                         idx = end_idx
                     clean_pieces[-1]["gap"] = 1
-                seg_text = "".join(
-                    p["text"] + (" " if p["gap"] == 1 and idx < len(clean_pieces) - 1 else "")
-                    for idx, p in enumerate(clean_pieces)
-                )
-                prepared.append({
-                    "part": pnum,
-                    "start": float(seg["start"]),
-                    "end": float(seg["end"]),
-                    "speaker": clean_pieces[0]["speaker"],
-                    "text": seg_text,
-                    "speaker_segments": clean_pieces,
-                    "had_unclear_cut": had_cut,
-                })
+            seg_text = "".join(
+                p["text"] + (" " if p["gap"] == 1 and idx < len(clean_pieces) - 1 else "")
+                for idx, p in enumerate(clean_pieces)
+            )
+            prepared.append({
+                "part": pnum,
+                "start": float(seg["start"]),
+                "end": float(seg["end"]),
+                "raw_len": raw_len,
+                "speaker": clean_pieces[0]["speaker"] if clean_pieces else None,
+                "text": seg_text,
+                "speaker_segments": clean_pieces,
+                "had_unclear_cut": had_cut,
+            })
             pos += seg_len
     return prepared
 
@@ -549,9 +550,10 @@ def main() -> None:
             segment_keys.add(key)
             if any(segment.get("had_unclear_cut") for segment in chunk):
                 unclear_stats["affected_chunk_rows"] += 1
+            active = [segment for segment in chunk if segment["text"]]
             identities = transcript.get("speaker_identities", {})
             names = []
-            for piece in (piece for segment in chunk
+            for piece in (piece for segment in active
                           for piece in (segment.get("speaker_segments") or [segment])):
                 identity = identities.get(piece.get("speaker"), {})
                 name = identity.get("name") if identity.get("status") == "confirmed" else None
@@ -561,7 +563,7 @@ def main() -> None:
             part_num = int(chunk[0].get("part", 1))
             chunk_start = float(chunk[0]["start"])
             ch_title = chapter_at(chapters, part_num, chunk_start)
-            chunk_text = " ".join(segment["text"] for segment in chunk)
+            chunk_text = " ".join(segment["text"] for segment in active)
             context_prefix = " | ".join(filter(None, [episode["title"], ch_title, speaker_name]))
             segment_contexts.append(f"{context_prefix}\n{chunk_text}" if context_prefix else chunk_text)
             rows.append((
@@ -571,7 +573,7 @@ def main() -> None:
                 chunk_start, float(chunk[-1]["end"]),
                 speaker_name,
                 chunk_text,
-                speaker_turns(chunk, identities),
+                speaker_turns(active, identities),
             ))
 
     for post_path in sorted((ROOT / "_posts").glob("[0-9]*.md")):
@@ -665,6 +667,7 @@ def main() -> None:
         {"id": f"s:{row[0]}:{row[5]}", "text": ctx_text,
          "metadata": {"kind": "segment", "episode": row[0], "segment_id": row[5]}}
         for row, ctx_text in zip(rows, segment_contexts)
+        if row[9]
     ] + [
         {"id": f"e:{row[0]}", "text": episode_vector_texts[row[0]],
          "metadata": {"kind": "episode", "episode": row[0]}}

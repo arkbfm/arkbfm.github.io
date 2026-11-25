@@ -1,4 +1,5 @@
 import.sql
+import-day*.sql
 audio-migration.sql
 metadata-migration.sql
 vector-documents.json

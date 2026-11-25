@@ -75,19 +75,36 @@ class SpeakerPiecesTests(unittest.TestCase):
             "excluded_segments_partial": 0,
         }
         prepared = build.prepare_episode_segments("999", transcript, turns_doc, excerpts, stats)
-        self.assertEqual(len(prepared), 2)
+        self.assertEqual(len(prepared), 3)
         self.assertEqual(stats["excluded_segments_full"], 1)
         self.assertEqual(stats["excluded_segments_partial"], 1)
         self.assertEqual(stats["phrase_status"]["matched_exact"], 1)
 
         # Segment 1 lost [18-10 : 22+10] = [8:32] ("確かな発話ですね。ここは不明な謎の語句です。後")
         self.assertEqual(prepared[1]["text"], "前半の確かな発話 話ですよ。")
-        chunk_text = " ".join(s["text"] for s in prepared)
-        packed = json.loads(build.speaker_turns(prepared, self.identities))
+        # Segment 2 was 100% excluded, so it stays as an empty placeholder preserving chunk boundaries.
+        self.assertEqual(prepared[2]["text"], "")
+        self.assertEqual(prepared[2]["raw_len"], 4)
+        self.assertEqual(prepared[2]["start"], 20.0)
+        self.assertEqual(prepared[2]["end"], 25.0)
+        # Verify chunking boundaries match raw (non-excluded) segments identically.
+        raw_chunks = list(build.chunks(transcript["segments"]))
+        clean_chunks = list(build.chunks(prepared))
+        self.assertEqual(len(clean_chunks), len(raw_chunks))
+        self.assertEqual(
+            [(c[0]["start"], c[-1]["end"]) for c in clean_chunks],
+            [(c[0]["start"], c[-1]["end"]) for c in raw_chunks],
+        )
+        active = [s for s in prepared if s["text"]]
+        chunk_text = " ".join(s["text"] for s in active)
+        packed = json.loads(build.speaker_turns(active, self.identities))
         # Verify worker.js labeledExcerpt offset invariant: sum(len + gap) - 1 == len(chunk_text)
         self.assertEqual(sum(row[0] + row[3] for row in packed) - 1, len(chunk_text))
         self.assertTrue(all(row[0] > 0 for row in packed))
         self.assertEqual([row[1] for row in packed[:3]], ["あらB", "ピジェ", "あらB"])
+
+        # Fully-unclear chunk emits empty text and "[]" speaker_turns without error.
+        self.assertEqual(json.loads(build.speaker_turns([], self.identities)), [])
 
 
 class CaptionsTurnsTests(unittest.TestCase):
