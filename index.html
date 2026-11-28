@@ -11,8 +11,8 @@ layout: default
     {% comment %}Filled by js/home-today.js: "つづきから" for returning listeners and three questions of the day.{% endcomment %}
     <div class="home-today" data-home-today data-listen="{{ '/listen/' | relative_url }}" data-headlines="{{ '/listen/headlines.json' | relative_url }}" data-captions="{{ site.captions_api }}" hidden></div>
     <form class="discovery-search" action="https://search.arkbfm.com/" method="get" role="search">
-      <label class="visually-hidden" for="home-search">話題・出演者からエピソードを探す</label>
-      <input id="home-search" type="search" name="q" placeholder="話題・出演者からエピソードを探す" required>
+      <label class="visually-hidden" for="home-search">話題・出演者・文章からエピソードを探す</label>
+      <input id="home-search" type="search" name="q" placeholder="例: ピジェさんがAIについて話していた回" required>
       <button type="submit">検索</button>
     </form>
     <div class="home-random">

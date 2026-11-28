@@ -330,3 +330,175 @@ console.log("caption slicing checks passed");
   assert(!csp.includes("script-src 'self' 'unsafe-inline'"), "script-src must not allow unsafe-inline");
 }
 console.log("caption API checks passed");
+
+// Natural-language query helpers, kana normalization, and speaker directory detection.
+assert.equal(worker.toKanaNorm("ピジェさん"), "ぴじぇさん");
+assert.equal(worker.stripHonorific("ピジェさん"), "ピジェ");
+assert.equal(worker.semanticQuery("ピジェさんが映画について話していた回を探して"), "ピジェさんが映画");
+assert.equal(worker.semanticQuery("AIについて教えて？"), "ai");
+assert.equal(worker.stripSpeakerPrefix("ピジェさんが映画", ["ピジェ"]), "映画");
+assert.equal(worker.stripSpeakerPrefix("Marcさんとピジェさんが餃子", ["Marc", "ピジェ"]), "餃子");
+assert.deepEqual(worker.extractSpeakerHints("ピジェさんについて"), ["ピジェ"]);
+assert.deepEqual(worker.extractSpeakerHints("ピジェさんって"), ["ピジェ"]);
+assert.deepEqual(worker.extractSpeakerHints("ピジェさんが"), ["ピジェ"]);
+assert.deepEqual(
+  await worker.parseNaturalQuery({
+    AI: { run: async () => ({ response: '{"speaker":"ピジェさん","topic":"刑法の話","keywords":["刑法","ピジェ","回","話"]}' }) },
+  }, "ピジェさんが刑法について話していた回を探して"),
+  { speaker: "ピジェ", topic: "刑法の話", keywords: ["刑法"] },
+);
+
+{
+  const dirDb = fakeD1(`
+    CREATE TABLE episode_speakers (episode TEXT NOT NULL, speaker TEXT NOT NULL, PRIMARY KEY (episode, speaker));
+    INSERT INTO episode_speakers VALUES
+      ('167', 'あらB / ピジェ'),
+      ('163', 'Marc / あらB / ピジェ'),
+      ('150', 'あらB / ごま'),
+      ('140', 'あらB / 本名'),
+      ('130', 'あらB / きゅう'),
+      ('120', 'あらB / 空飛ぶムート');
+  `);
+  const dir = await worker.loadSpeakerDirectory({ DB: dirDb });
+  assert.deepEqual(
+    worker.detectSpeakersFromDirectory(dir, "ぴじぇさんが刑法について話していた回を探して", [], null).canonicalSpeakers,
+    ["ピジェ"],
+  );
+  assert.deepEqual(
+    worker.detectSpeakersFromDirectory(dir, "ピジェが映画について話していた回", [], null).canonicalSpeakers,
+    ["ピジェ"],
+  );
+  const onlyRes = worker.detectSpeakersFromDirectory(dir, "ピジェさん", [], null);
+  assert.deepEqual(onlyRes.canonicalSpeakers, ["ピジェ"]);
+  assert.equal(onlyRes.isSpeakerOnly, true);
+  assert.deepEqual(
+    worker.detectSpeakersFromDirectory(dir, "ごま油の話", [], null).canonicalSpeakers,
+    [],
+  );
+  assert.deepEqual(
+    worker.detectSpeakersFromDirectory(dir, "本名で活動する話", [], null).canonicalSpeakers,
+    [],
+  );
+  assert.deepEqual(
+    worker.detectSpeakersFromDirectory(dir, "きゅうりについて", [], null).canonicalSpeakers,
+    [],
+  );
+  const multi = worker.detectSpeakersFromDirectory(dir, "あらBとピジェが刑法について話していた回", [], null);
+  assert.deepEqual(new Set(multi.canonicalSpeakers), new Set(["あらB", "ピジェ"]));
+  assert.deepEqual([...multi.scopedEpisodes].sort(), ["163", "167"]);
+}
+
+{
+  const t1 = "あらBが刑法について聞きます。";
+  const t2 = "ピジェが刑法について詳しく答えます。";
+  const tieHit = {
+    text: t1 + " " + t2, speaker: "あらB / ピジェ", start: 10,
+    speaker_turns: JSON.stringify([
+      [Array.from(t1).length, "あらB", 10],
+      [Array.from(t2).length, "ピジェ", 25],
+    ]),
+  };
+  const prefLines = worker.labeledExcerpt(tieHit, ["刑法"], 280, ["ピジェ"]);
+  assert.equal(prefLines[0].speaker, "ピジェ");
+  assert.equal(prefLines[0].start, 25);
+
+  const s1 = "あらBの短い相槌";
+  const s2 = "ピジェによる長い解説がここに続きます。";
+  const semHit = {
+    text: s1 + " " + s2,
+    speaker: "あらB / ピジェ",
+    start: 10,
+    speaker_turns: JSON.stringify([
+      [Array.from(s1).length, "あらB", 10],
+      [Array.from(s2).length, "ピジェ", 15],
+    ]),
+  };
+  const semLines = worker.labeledExcerpt(semHit, ["関係ない語"], 280, ["ピジェ"]);
+  assert.equal(semLines[0].speaker, "ピジェ");
+  assert.equal(semLines[0].start, 15);
+}
+
+// End-to-end search() test: 2-char scoped search, chunked Vectorize (>20 eps), Jev speaker context, turn-level boost.
+{
+  const schemaSql = readFileSync(new URL("schema.sql", import.meta.url), "utf8");
+  const extraEpisodes = Array.from({ length: 24 }, (_, idx) => {
+    const id = String(10 + idx);
+    return `INSERT INTO episodes VALUES ${row(id, `Ep.${id} Test`, id, "雑談回", "本文なし", `2024-01-${String((idx % 28) + 1).padStart(2, "0")}`, "あらB, ピジェ")};
+            INSERT INTO episode_speakers VALUES ${row(id, "あらB / ピジェ")};`;
+  }).join("\n");
+  const ep166Turn1 = "ピジェが法律の雑談をします。";
+  const ep166Turn2 = "あらBが刑法という言葉だけ言います。";
+  const ep167Turn1 = "あらBが質問します。";
+  const ep167Turn2 = "ピジェが刑法の構成要件を解説します。";
+  const searchSql = `
+    ${schemaSql}
+    ${extraEpisodes}
+    INSERT INTO episodes VALUES
+      ${row("166", "Ep.166 Old Talk", "166", "雑談", "雑談", "2026-11-01", "あらB, ピジェ")},
+      ${row("167", "Ep.167 Crime and Corpus", "167", "法学雑談", "法学の話", "2026-11-11", "あらB, ピジェ")},
+      ${row("168", "Ep.168 Other Guest", "168", "別ゲストと刑法のニュース", "刑法の話", "2026-11-17", "あらB, シオン")};
+    INSERT INTO episode_speakers VALUES
+      ${row("166", "あらB / ピジェ")},
+      ${row("167", "あらB / ピジェ")},
+      ${row("168", "あらB / シオン")};
+    INSERT INTO segments (episode,title,post,spotify_id,part,segment_id,start,end,speaker,text,speaker_turns) VALUES
+      ${row("166", "Ep.166 Old Talk", "_posts/166.md", "sp166", 1, 0, 100, 120, "あらB / ピジェ", ep166Turn1 + " " + ep166Turn2,
+        JSON.stringify([[Array.from(ep166Turn1).length, "ピジェ", 100], [Array.from(ep166Turn2).length, "あらB", 110]]))},
+      ${row("167", "Ep.167 Crime and Corpus", "_posts/167.md", "sp167", 1, 0, 200, 230, "あらB / ピジェ", ep167Turn1 + " " + ep167Turn2,
+        JSON.stringify([[Array.from(ep167Turn1).length, "あらB", 200], [Array.from(ep167Turn2).length, "ピジェ", 210]]))},
+      ${row("168", "Ep.168 Other Guest", "_posts/168.md", "sp168", 1, 0, 50, 80, "シオン", "シオンが刑法について語ります",
+        JSON.stringify([[14, "シオン", 50]]))};
+    INSERT INTO segments_fts(segments_fts) VALUES('rebuild');
+    INSERT INTO episodes_fts(episodes_fts) VALUES('rebuild');
+  `;
+  const vectorFilters = [];
+  let jevInput = null;
+  const searchEnv = {
+    DB: fakeD1(searchSql),
+    AI: {
+      run: async (model, input) => {
+        if (model === "@cf/meta/llama-3.2-3b-instruct") {
+          return { response: '{"speaker":"ピジェ","topic":"刑法","keywords":["刑法"]}' };
+        }
+        if (model === "@cf/qwen/qwen3-embedding-0.6b") {
+          return { data: [Array(256).fill(0.1)] };
+        }
+        if (model === "typesafe/jev") {
+          jevInput = input;
+          const answers = Object.fromEntries(input.state.candidates.map((cand, idx) => {
+            const hasPije = cand.text.includes("ピジェ");
+            const hasKeiho = cand.text.includes("刑法");
+            const score = hasPije && hasKeiho && cand.text.includes("167") ? 0.95
+              : hasPije && hasKeiho ? 0.75
+              : hasPije ? 0.35 : 0.1;
+            return [`candidate_${idx}`, { noul: score }];
+          }));
+          return { answers };
+        }
+        throw new Error(`Unexpected model: ${model}`);
+      },
+    },
+    VECTORS: {
+      query: async (_vec, opts) => {
+        vectorFilters.push(opts.filter || null);
+        if (opts.filter?.episode?.$in) {
+          const eps = new Set(opts.filter.episode.$in);
+          if (eps.has("167")) {
+            return { matches: [{ id: "s:167:0", score: 0.9, metadata: { kind: "segment", episode: "167", segment_id: 0 } }] };
+          }
+          return { matches: [] };
+        }
+        return { matches: [{ id: "s:168:0", score: 0.95, metadata: { kind: "segment", episode: "168", segment_id: 0 } }] };
+      },
+    },
+  };
+  const out = await worker.search(searchEnv, "ピジェさんが刑法について話していた回を探して");
+  assert.equal(out.results[0].episode, "167");
+  assert.equal(out.results[0].hits[0].lines[0].speaker, "ピジェ");
+  assert(out.results[0].hits[0].lines[0].text.includes("刑法"));
+  assert(jevInput.state.query.includes("ピジェ"), "Jev query must preserve speaker name");
+  assert(jevInput.state.candidates.some(c => c.text.includes("出演: あらB・ピジェ")), "Jev candidate must include cast");
+  const scopedBatches = vectorFilters.filter(f => f?.episode?.$in).map(f => f.episode.$in.length);
+  assert.deepEqual(scopedBatches, [20, 6], "26 episodes must trigger 2 chunked Vectorize $in queries");
+}
+console.log("natural-language search checks passed");

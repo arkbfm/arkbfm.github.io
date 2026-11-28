@@ -7,8 +7,8 @@ const HTML = `<!doctype html>
 .result{padding:22px 0}.result+.result{border-top:1px solid #eee}.title{font-size:1.5rem}.attrs,.kind{font-size:.86rem;margin:4px 0 9px}.hit{border-top:1px solid #eee;padding-top:12px;margin-top:12px}.text{line-height:1.7}.turn+.turn{margin-top:6px}.turn-speaker{font-weight:700}mark{background:#ffe28a}
 .hit-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-top:10px}.hit-listen{display:inline-block;font-weight:700;color:#fff;background:var(--c-accent-deep,#0b7a63);border:2px solid var(--c-ink,#0c2e27);border-radius:999px;box-shadow:0 3px 0 var(--c-ink,#0c2e27);padding:7px 16px;text-decoration:none}.hit-listen:hover,.hit-listen:focus-visible{color:#fff;transform:translateY(1px);box-shadow:0 2px 0 var(--c-ink,#0c2e27)}.play{font:inherit;font-size:.86rem;cursor:pointer;color:inherit;background:none;border:0;padding:4px 0;text-decoration:underline}.player{position:sticky;bottom:8px;margin-top:16px}
 @media(max-width:767px){.title{font-size:1.25rem}}
-</style></head><body><header class="header"><div class="header-overlay"><div class="container header-container"><div class="header-left"><p class="header-heading"><a href="https://www.arkbfm.com/"><span class="header-heading-ja">あら</span><span class="header-heading-en">B.fm</span></a></p><div class="header-description">あらB.fm はゲストと一緒にくだをまく様子をお届けするポッドキャストです。</div></div><div class="header-search"><form class="header-search-form" id="form" action="/" method="get"><input type="search" id="q" name="q" minlength="2" maxlength="100" required autofocus placeholder="エピソードを検索" aria-label="エピソードを検索" class="header-search-input" autocomplete="off"><button type="submit" class="header-search-button">検索</button></form></div></div><nav class="container header-nav" aria-label="サイト内ナビゲーション"><a href="https://www.arkbfm.com/">ホーム</a><a href="https://www.arkbfm.com/listen/">つまみ聴き</a><a href="https://www.arkbfm.com/#start">初めて聴くなら</a><a href="https://www.arkbfm.com/episodes/">全エピソード</a><a href="https://www.arkbfm.com/guests/">出演者</a></nav></div></header>
-<main class="main"><div class="container search-card"><div class="card"><div class="card-header"><h1 class="card-heading">横断検索</h1><p class="search-note">校正済み文字起こし、タイトル、概要、ショーノートを検索します。</p><div id="meta"></div></div><div class="card-body" id="results"></div></div><div class="player" id="player"></div></div></main>
+</style></head><body><header class="header"><div class="header-overlay"><div class="container header-container"><div class="header-left"><p class="header-heading"><a href="https://www.arkbfm.com/"><span class="header-heading-ja">あら</span><span class="header-heading-en">B.fm</span></a></p><div class="header-description">あらB.fm はゲストと一緒にくだをまく様子をお届けするポッドキャストです。</div></div><div class="header-search"><form class="header-search-form" id="form" action="/" method="get"><input type="search" id="q" name="q" minlength="2" maxlength="100" required autofocus placeholder="話題・出演者・文章で検索" aria-label="話題・出演者・文章で検索" class="header-search-input" autocomplete="off"><button type="submit" class="header-search-button">検索</button></form></div></div><nav class="container header-nav" aria-label="サイト内ナビゲーション"><a href="https://www.arkbfm.com/">ホーム</a><a href="https://www.arkbfm.com/listen/">つまみ聴き</a><a href="https://www.arkbfm.com/#start">初めて聴くなら</a><a href="https://www.arkbfm.com/episodes/">全エピソード</a><a href="https://www.arkbfm.com/guests/">出演者</a></nav></div></header>
+<main class="main"><div class="container search-card"><div class="card"><div class="card-header"><h1 class="card-heading">横断検索</h1><p class="search-note">校正済み文字起こし、タイトル、概要、ショーノートを検索します。例：「ピジェさんが刑法について話していた回を探して」</p><div id="meta"></div></div><div class="card-body" id="results"></div></div><div class="player" id="player"></div></div></main>
 <script>
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const reEsc=s=>s.replace(/[.*+?^{}()|[\\]\\\\$]/g,'\\\\$&');
@@ -57,20 +57,73 @@ function timestamp(seconds) {
 }
 
 const normalize = value => value.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+const toKanaNorm = value => normalize(value).replace(/[\u30a1-\u30f6]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+const stripHonorific = value => String(value || "").trim().replace(/(?:さん|くん|ちゃん|氏)$/u, "").trim();
+const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function matchesTerm(text, term) {
+  const raw = String(text || "").normalize("NFKC");
+  const normText = raw.toLowerCase().replace(/\s+/g, " ").trim();
+  const normTerm = normalize(term);
+  if (!normTerm) return false;
+  if (/^[a-z0-9]{2}$/.test(normTerm)) {
+    const boundaryRe = new RegExp(`(?<![a-z0-9])${escapeRegExp(normTerm)}(?![a-z0-9])`, "i");
+    const upperRe = new RegExp(`(?<![A-Z0-9])${escapeRegExp(normTerm.toUpperCase())}(?![A-Z0-9])`);
+    return boundaryRe.test(normText) || upperRe.test(raw);
+  }
+  return normText.includes(normTerm);
+}
+const SPEAKER_ALIASES = new Map([
+  ["あらびー", "あらB"],
+  ["あらb", "あらB"],
+  ["むーと", "空飛ぶムート"],
+  ["しまだ", "シマダ"],
+]);
+const QUERY_STOP_WORDS = new Set([
+  "回", "話題", "テーマ", "エピソード", "探して", "教えて",
+  "話して", "話していた", "話してた", "語った", "語っていた", "について",
+]);
 const semanticQuery = value => normalize(value)
-  .replace(/(?:という)?(?:テーマ|話題)?(?:について)?(?:の)?(?:話|話題)(?:していた回|してた回|していた|してた|をした回)?$/, "")
-  .replace(/(?:について)?(?:話していた|話してた|語った|語っていた)(?:回|エピソード)?$/, "")
+  .replace(/(?:を)?(?:探して|教えて|見つけて|知りたい|聞きたい|聴きたい)(?:ください|ほしい|くれ)?[?？!！。]*$/u, "")
+  .replace(/(?:って|は)?(?:どれ|何話|どの回|いつ|ある|ありますか)[?？!！。]*$/u, "")
+  .replace(/(?:という)?(?:テーマ|話題)?(?:について)?(?:の)?(?:話|話題)(?:していた回|してた回|していた|してた|をした回)?$/u, "")
+  .replace(/(?:という)?(?:テーマ|話題)?(?:について)?(?:話していた|話してた|語った|語っていた)(?:回|エピソード)?$/u, "")
+  .replace(/(?:について|のこと|の回|回|エピソード)$/u, "")
   .trim() || normalize(value);
+
+function stripSpeakerPrefix(value, speakerTerms = []) {
+  const norm = normalize(value);
+  if (!norm || !speakerTerms.length) return norm;
+  const sorted = [...new Set(speakerTerms.map(t => toKanaNorm(stripHonorific(t))).filter(t => t.length >= 2))]
+    .sort((a, b) => b.length - a.length);
+  let rest = norm;
+  for (let pass = 0; pass < 3; pass++) {
+    const kana = toKanaNorm(rest);
+    let matched = false;
+    for (const term of sorted) {
+      if (!kana.startsWith(term)) continue;
+      const after = rest.slice(term.length);
+      const suffixMatch = after.match(/^(?:さん|くん|ちゃん|氏)?(?:\s*(?:と|や|・)\s*|(?:が|の|は|も|について)\s*|\s+)/u);
+      if (suffixMatch) {
+        rest = after.slice(suffixMatch[0].length).trim();
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) break;
+  }
+  return rest || norm;
+}
+
 const quoted = value => `"${value.replaceAll('"', '""')}"`;
 const escapeLike = value => value.replace(/[\\%_]/g, "\\$&");
 const extractSpeakerHints = value => {
   const hints = [];
-  for (const m of value.matchAll(/([^\s、。,.!?！？はがのと]+?)(?:さん|くん|ちゃん|氏)(?=[がとのをは]|$)/g)) {
+  for (const m of value.matchAll(/([^\s、。,.!?！？はがのと]+?)(?:さん|くん|ちゃん|氏)(?=[がとのをはにもで、。,.!?！？\s]|って|$)/gu)) {
     if (m[1].length >= 2 && m[1].length <= 20) hints.push(m[1]);
   }
   return [...new Set(hints)];
 };
-const isNaturalSentence = value => value.length >= 10 && /(?:[がのをはにてでと]|話|回|テーマ|話題)/.test(value);
+const isNaturalSentence = value => value.length >= 8 && /(?:[がのをはにてでと]|話|回|テーマ|話題|探|教)/.test(value);
 
 async function parseNaturalQuery(env, query, timings = {}) {
   if (!isNaturalSentence(query) || !env.AI?.run) return null;
@@ -80,7 +133,7 @@ async function parseNaturalQuery(env, query, timings = {}) {
         {
           role: "system",
           content: "日本語ポッドキャストの検索文を解析し、JSONのみ返してください。余計な説明は不要です。" +
-            "形式: {\"speaker\":\"話者名(指定が無ければ空文字)\",\"topic\":\"話題の短い要約\",\"keywords\":[\"検索用キーワード最大3語\"]}",
+            "形式: {\"speaker\":\"話者名(敬称なし・指定が無ければ空文字)\",\"topic\":\"話題の短い要約(話者名や『回を探して』等は除く)\",\"keywords\":[\"話題の検索キーワード最大3語(話者名や『回』『話』等は除く)\"]}",
         },
         { role: "user", content: query },
       ],
@@ -91,16 +144,157 @@ async function parseNaturalQuery(env, query, timings = {}) {
     const jsonMatch = raw.match(/\{[\s\S]*\}/);
     if (!jsonMatch) return null;
     const parsed = JSON.parse(jsonMatch[0]);
-    const speaker = typeof parsed.speaker === "string" ? parsed.speaker.trim().slice(0, 30) : "";
+    const speaker = typeof parsed.speaker === "string" ? stripHonorific(parsed.speaker).slice(0, 30) : "";
+    const speakerKey = speaker ? toKanaNorm(speaker) : "";
     const topic = typeof parsed.topic === "string" ? parsed.topic.trim().slice(0, 80) : "";
     const keywords = Array.isArray(parsed.keywords)
-      ? parsed.keywords.map(k => String(k || "").trim()).filter(k => k.length >= 2 && k.length <= 30).slice(0, 3)
+      ? parsed.keywords
+        .map(k => String(k || "").trim())
+        .filter(k => k.length >= 2 && k.length <= 30 && !QUERY_STOP_WORDS.has(k)
+          && (!speakerKey || toKanaNorm(stripHonorific(k)) !== speakerKey))
+        .slice(0, 3)
       : [];
     return (speaker || topic || keywords.length) ? { speaker, topic, keywords } : null;
   } catch (error) {
     console.error("query parsing unavailable", error);
     return null;
   }
+}
+
+let speakerDirCache = { value: null, version: null, at: -Infinity };
+
+async function loadSpeakerDirectory(env, cacheVersion = null) {
+  if (cacheVersion && speakerDirCache.value && speakerDirCache.version === cacheVersion
+    && Date.now() - speakerDirCache.at < 60000) {
+    return speakerDirCache.value;
+  }
+  const episodeToSpeakers = new Map();
+  const speakerToEpisodes = new Map();
+  const keyToCanonical = new Map();
+  const addKey = (key, canonical) => {
+    if (!key || key.length < 2) return;
+    if (!keyToCanonical.has(key)) keyToCanonical.set(key, new Set());
+    keyToCanonical.get(key).add(canonical);
+  };
+  try {
+    const rows = await env.DB.prepare("SELECT episode, speaker FROM episode_speakers").all();
+    for (const row of rows.results || []) {
+      if (!row.speaker) continue;
+      if (!episodeToSpeakers.has(row.episode)) episodeToSpeakers.set(row.episode, new Set());
+      const epSet = episodeToSpeakers.get(row.episode);
+      for (const part of String(row.speaker).split(/\s*\/\s*/)) {
+        const canonical = part.trim();
+        if (!canonical) continue;
+        epSet.add(canonical);
+        if (!speakerToEpisodes.has(canonical)) speakerToEpisodes.set(canonical, new Set());
+        speakerToEpisodes.get(canonical).add(row.episode);
+      }
+    }
+    for (const canonical of speakerToEpisodes.keys()) {
+      addKey(toKanaNorm(canonical), canonical);
+      const paren = canonical.match(/^(.+?)[(（]([^)）]+)[)）]$/);
+      if (paren) {
+        addKey(toKanaNorm(paren[1].trim()), canonical);
+        addKey(toKanaNorm(paren[2].trim()), canonical);
+      }
+    }
+    for (const [aliasKey, target] of SPEAKER_ALIASES) {
+      if (speakerToEpisodes.has(target)) addKey(aliasKey, target);
+    }
+  } catch (error) {
+    console.error("speaker directory unavailable", error);
+  }
+  const directory = {
+    episodeToSpeakers, speakerToEpisodes, keyToCanonical,
+    canonicalNames: [...speakerToEpisodes.keys()],
+  };
+  if (cacheVersion && speakerToEpisodes.size) {
+    speakerDirCache = { value: directory, version: cacheVersion, at: Date.now() };
+  }
+  return directory;
+}
+
+function detectSpeakersFromDirectory(directory, query, tokens = [], parsed = null) {
+  const resolveSpeakerTerm = term => {
+    const key = toKanaNorm(stripHonorific(term));
+    if (key.length < 2) return [];
+    const exact = directory.keyToCanonical.get(key);
+    if (exact?.size) return [...exact];
+    if (key.length >= 3) {
+      const partial = [];
+      for (const name of directory.canonicalNames) {
+        if (toKanaNorm(name).includes(key)) partial.push(name);
+      }
+      if (partial.length) return partial;
+    }
+    return [];
+  };
+
+  const canonicalSet = new Set();
+  const matchedKeySet = new Set();
+  const recordResolved = (rawTerm, resolved) => {
+    if (!resolved.length) return;
+    matchedKeySet.add(toKanaNorm(stripHonorific(rawTerm)));
+    for (const name of resolved) {
+      canonicalSet.add(name);
+      matchedKeySet.add(toKanaNorm(name));
+    }
+  };
+
+  let isSpeakerOnly = false;
+  const strippedOnly = stripHonorific(normalize(query).replace(/(?:の回|出演回|回)$/u, "").trim());
+  const onlyResolved = resolveSpeakerTerm(strippedOnly);
+  if (onlyResolved.length) {
+    recordResolved(strippedOnly, onlyResolved);
+    isSpeakerOnly = true;
+  }
+
+  for (const hint of extractSpeakerHints(query)) {
+    recordResolved(hint, resolveSpeakerTerm(hint));
+  }
+  if (parsed?.speaker) {
+    recordResolved(parsed.speaker, resolveSpeakerTerm(parsed.speaker));
+  }
+  if (tokens.length >= 2) {
+    for (const token of tokens) {
+      const key = toKanaNorm(stripHonorific(token));
+      if (directory.keyToCanonical.has(key) || key.length >= 3) {
+        recordResolved(token, resolveSpeakerTerm(token));
+      }
+    }
+  }
+
+  const kanaQuery = toKanaNorm(query);
+  if (isNaturalSentence(query) || extractSpeakerHints(query).length > 0 || parsed?.speaker) {
+    for (const [key, canonicals] of directory.keyToCanonical) {
+      if (key.length < 3) continue;
+      const re = new RegExp(
+        `(?:^|[、。,.!?！？\\sとや・])${escapeRegExp(key)}(?:さん|くん|ちゃん|氏)?(?:が|の|と|は|も|って|による|について|回|出演|$)`,
+        "u",
+      );
+      if (re.test(kanaQuery)) {
+        matchedKeySet.add(key);
+        for (const name of canonicals) {
+          canonicalSet.add(name);
+          matchedKeySet.add(toKanaNorm(name));
+        }
+      }
+    }
+  }
+
+  const canonicalSpeakers = [...canonicalSet];
+  let scopedEpisodes = new Set();
+  if (canonicalSpeakers.length === 1) {
+    scopedEpisodes = new Set(directory.speakerToEpisodes.get(canonicalSpeakers[0]) || []);
+  } else if (canonicalSpeakers.length > 1) {
+    const sets = canonicalSpeakers
+      .map(name => directory.speakerToEpisodes.get(name) || new Set())
+      .sort((a, b) => a.size - b.size);
+    const intersection = new Set([...sets[0]].filter(ep => sets.every(s => s.has(ep))));
+    scopedEpisodes = intersection.size ? intersection : new Set(sets.flatMap(s => [...s]));
+  }
+
+  return { canonicalSpeakers, matchedKeys: matchedKeySet, scopedEpisodes, isSpeakerOnly };
 }
 const trigrams = value => {
   const chars = Array.from(normalize(value));
@@ -134,28 +328,77 @@ const excerpt = (text, needles, limit = 280) => {
   return `${prefix}${chars.slice(start, start + limit - prefix.length - suffix.length).join("")}${suffix}`;
 };
 
-function labeledExcerpt(hit, needles, limit = 280) {
+function unpackSpeakerTurns(hit) {
   let packed;
   try { packed = JSON.parse(hit.speaker_turns || "null"); } catch { packed = null; }
-  if (!Array.isArray(packed) || !packed.length) {
-    return [{ speaker: hit.speaker, start: hit.start, text: excerpt(hit.text, needles) }];
-  }
-  const chars = Array.from(hit.text);
+  if (!Array.isArray(packed) || !packed.length) return null;
+  const chars = Array.from(hit.text || "");
   let offset = 0;
   const turns = packed.map(([length, speaker, start, gap = 1]) => {
     const text = chars.slice(offset, offset + length).join("");
     offset += length + gap;
     return { speaker: speaker || "話者不明", start, text };
   });
-  if (offset - 1 !== chars.length || turns.some(turn => !turn.text)) {
+  if (offset - 1 !== chars.length || turns.some(turn => !turn.text)) return null;
+  return turns;
+}
+
+function segmentSpeakerMatch(hit, preferredSpeakers = [], topicNeedles = []) {
+  const preferredSet = new Set(preferredSpeakers.map(toKanaNorm).filter(Boolean));
+  if (!preferredSet.size) return { spoken: false, spokenWithTopic: false };
+  const normNeedles = topicNeedles.map(normalize).filter(needle => needle.length >= 2);
+  const turns = unpackSpeakerTurns(hit);
+  if (turns) {
+    let spoken = false;
+    let spokenWithTopic = false;
+    for (const turn of turns) {
+      if (!preferredSet.has(toKanaNorm(turn.speaker))) continue;
+      spoken = true;
+      const normText = normalize(turn.text);
+      if (normNeedles.some(needle => normText.includes(needle))) {
+        spokenWithTopic = true;
+        break;
+      }
+    }
+    return { spoken, spokenWithTopic };
+  }
+  const hitSpeakers = String(hit.speaker || "").split(/\s*\/\s*/).map(toKanaNorm).filter(Boolean);
+  return { spoken: hitSpeakers.some(name => preferredSet.has(name)), spokenWithTopic: false };
+}
+
+function labeledExcerpt(hit, needles, limit = 280, preferredSpeakers = []) {
+  const turns = unpackSpeakerTurns(hit);
+  if (!turns) {
     return [{ speaker: hit.speaker, start: hit.start, text: excerpt(hit.text, needles) }];
   }
   const normalizedNeedles = needles.map(normalize).filter(needle => needle.length >= 2);
-  const score = turn => Math.max(0, ...normalizedNeedles
+  const preferredSet = new Set(preferredSpeakers.map(toKanaNorm).filter(Boolean));
+  const kwScore = turn => Math.max(0, ...normalizedNeedles
     .filter(needle => normalize(turn.text).includes(needle)).map(needle => needle.length));
+  const kwScores = turns.map(kwScore);
+  const maxKw = Math.max(...kwScores);
   let best = 0;
-  for (let index = 1; index < turns.length; index++) {
-    if (score(turns[index]) > score(turns[best])) best = index;
+  if (maxKw > 0) {
+    let bestScore = -1;
+    turns.forEach((turn, index) => {
+      if (kwScores[index] <= 0) return;
+      const bonus = preferredSet.has(toKanaNorm(turn.speaker)) ? 1.5 : 0;
+      const total = kwScores[index] + bonus;
+      if (total > bestScore) {
+        bestScore = total;
+        best = index;
+      }
+    });
+  } else if (preferredSet.size) {
+    let bestLen = -1;
+    turns.forEach((turn, index) => {
+      if (!preferredSet.has(toKanaNorm(turn.speaker))) return;
+      const len = Array.from(turn.text).length;
+      if (len > bestLen) {
+        bestLen = len;
+        best = index;
+      }
+    });
   }
   const chosen = turns[best];
   const firstLimit = best + 1 < turns.length ? Math.min(200, limit) : limit;
@@ -179,17 +422,20 @@ function addRerankScores(candidates, scores, minimum = 0, minRange = 0) {
   return true;
 }
 
-async function rerankCandidates(env, query, candidates, timings = {}, needles = []) {
+async function rerankCandidates(env, query, candidates, timings = {}, needles = [], preferredSpeakers = []) {
   const queryNeedles = needles.length ? needles : [query];
   const contexts = candidates.map(item => {
     const hitSnippets = item.hits.slice(0, 2).map(hit => {
-      const lines = labeledExcerpt(hit, queryNeedles, 200);
+      const lines = labeledExcerpt(hit, queryNeedles, 200, preferredSpeakers);
       return lines.map(line => `${line.speaker || "話者不明"}: ${line.text}`).join(" ");
     });
     const notesSnippet = !hitSnippets.length && item.show_notes
       ? excerpt(item.show_notes, queryNeedles, 260) : "";
+    const cast = item.episodeSpeakers?.length
+      ? `出演: ${item.episodeSpeakers.join("・")}`
+      : (item.speakerMatch ? `話者: ${item.speakerMatch}` : "");
     return {
-      text: [item.title, item.speakerMatch ? `話者: ${item.speakerMatch}` : "",
+      text: [item.title, cast,
         String(item.description || "").slice(0, 240),
         notesSnippet, ...hitSnippets].filter(Boolean).join("\n").slice(0, 750),
     };
@@ -230,15 +476,25 @@ async function rerankCandidates(env, query, candidates, timings = {}, needles = 
   return null;
 }
 
-async function search(env, query, timings = {}) {
+async function search(env, query, timings = {}, cacheVersion = null) {
   const prepareStart = performance.now();
   const normalized = normalize(query);
+  const speakerDir = await loadSpeakerDirectory(env, cacheVersion);
   const parsed = await parseNaturalQuery(env, query, timings);
-  let meaning = parsed?.topic ? semanticQuery(parsed.topic) : semanticQuery(query);
+  const tokens = normalized.split(/\s+/).filter(token => token.length >= 2).slice(0, 4);
+  const { canonicalSpeakers, matchedKeys, scopedEpisodes, isSpeakerOnly } =
+    detectSpeakersFromDirectory(speakerDir, query, tokens, parsed);
+  const hasSpeakerScope = canonicalSpeakers.length > 0 && !isSpeakerOnly;
+  const speakerTermsForPrefix = [...canonicalSpeakers, ...matchedKeys];
+  let meaning = parsed?.topic
+    ? semanticQuery(parsed.topic)
+    : stripSpeakerPrefix(semanticQuery(query), speakerTermsForPrefix);
+  if (!meaning) meaning = semanticQuery(query);
   const aliasRows = await env.DB.prepare(
-    "SELECT term,replacement FROM search_aliases WHERE lower(term)=? OR lower(replacement)=? LIMIT 4"
-  ).bind(normalized, normalized).all();
+    "SELECT term,replacement FROM search_aliases WHERE lower(term) IN (?,?) OR lower(replacement) IN (?,?) LIMIT 4"
+  ).bind(normalized, meaning, normalized, meaning).all();
   const spelling = [];
+  const correctedTokens = [];
   for (const token of [...new Set(normalized.match(/[a-z0-9][a-z0-9.+#-]{1,31}/g) || [])].slice(0, 5)) {
     const vocabulary = await env.DB.prepare(
       `SELECT term,frequency FROM search_vocabulary
@@ -251,10 +507,37 @@ async function search(env, query, timings = {}) {
       .sort((a, b) => a.distance - b.distance || b.frequency - a.frequency)
       .slice(0, 3);
     spelling.push(...corrections.map(row => normalized.replace(token, row.term)));
+    correctedTokens.push(...corrections.map(row => row.term));
   }
-  if (spelling.length && !parsed?.topic) meaning = semanticQuery(spelling[0]);
+  if (spelling.length && !parsed?.topic) {
+    meaning = stripSpeakerPrefix(semanticQuery(spelling[0]), speakerTermsForPrefix) || semanticQuery(spelling[0]);
+  }
   const parsedKeywords = parsed?.keywords || [];
-  const variants = [...new Set([query, ...parsedKeywords, ...spelling.slice(0, 3), ...aliasRows.results.flatMap(row => [row.term, row.replacement])])].slice(0, 6);
+  const isSpeakerText = term => {
+    const k = toKanaNorm(stripHonorific(term));
+    return !k || matchedKeys.has(k);
+  };
+  const rawTopicTerms = [
+    ...tokens,
+    ...parsedKeywords.map(normalize),
+    ...correctedTokens,
+    ...(meaning && !isNaturalSentence(meaning) && Array.from(meaning).length <= 24 ? [meaning] : []),
+  ];
+  let topicKeywords = [...new Set(rawTopicTerms)]
+    .filter(term => term.length >= 2 && !isSpeakerText(term) && !QUERY_STOP_WORDS.has(term)
+      && (!isNaturalSentence(query) || term !== normalized))
+    .slice(0, 4);
+  if (hasSpeakerScope && !topicKeywords.length && meaning) {
+    topicKeywords = [...new Set(
+      meaning.split(/[のがをはにでと、・\s]+/u).map(part => part.trim())
+        .filter(part => part.length >= 2 && !isSpeakerText(part) && !QUERY_STOP_WORDS.has(part))
+    )].slice(0, 3);
+  }
+  const baseVariants = isNaturalSentence(query) && topicKeywords.length ? [] : [query];
+  const variants = [...new Set([
+    ...baseVariants, ...topicKeywords, ...parsedKeywords, ...spelling.slice(0, 3),
+    ...correctedTokens.slice(0, 2), ...aliasRows.results.flatMap(row => [row.term, row.replacement]),
+  ])].slice(0, 6);
   timings.prepare = performance.now() - prepareStart;
   const lexicalStart = performance.now();
   const groups = new Map();
@@ -263,6 +546,8 @@ async function search(env, query, timings = {}) {
       episode: row.episode, title: row.title, slug: row.slug, published_at: row.published_at,
       actors: row.actors, description: row.description || "", show_notes: row.show_notes || "",
       score: 0, reasons: new Set(), hits: [], lexicalSegmentHits: 0, matchedTokens: new Set(),
+      hasTopicMatch: false,
+      episodeSpeakers: [...(speakerDir.episodeToSpeakers.get(row.episode) || [])],
     });
     const item = groups.get(row.episode);
     if (!item.show_notes && row.show_notes) item.show_notes = row.show_notes;
@@ -278,6 +563,7 @@ async function search(env, query, timings = {}) {
   };
 
   const addLexicalVariant = async (variant, weight = 1, tokenKey = null) => {
+    const isSpeakerVariant = isSpeakerText(variant);
     const term = variant.length < 3 ? `%${escapeLike(variant)}%` : quoted(variant);
     const episodeSql = variant.length < 3
       ? `SELECT id episode,title,slug,published_at,actors,description,show_notes FROM episodes
@@ -289,20 +575,26 @@ async function search(env, query, timings = {}) {
     const episodeRows = await (variant.length < 3
       ? episodeQuery.bind(term, term, term).all()
       : episodeQuery.bind(term).all());
-    episodeRows.results.forEach((row, index) => {
-      const item = group(row), needle = normalize(variant);
-      if (tokenKey) item.matchedTokens.add(tokenKey);
-      if (normalize(row.title).includes(needle)) { item.score += weight * 4 / (60 + index + 1); item.reasons.add("タイトル一致"); }
-      else if (normalize(row.description).includes(needle)) { item.score += weight * 2 / (60 + index + 1); item.reasons.add("概要一致"); }
-      else { item.score += weight * 1 / (60 + index + 1); item.reasons.add("ショーノート一致"); }
-    });
+    episodeRows.results
+      .filter(row => variant.length >= 3 || matchesTerm(row.title, variant)
+        || matchesTerm(row.description, variant) || matchesTerm(row.show_notes, variant))
+      .forEach((row, index) => {
+        const item = group(row), needle = normalize(variant);
+        if (tokenKey) item.matchedTokens.add(tokenKey);
+        if (!isSpeakerVariant) item.hasTopicMatch = true;
+        if (normalize(row.title).includes(needle)) { item.score += weight * 4 / (60 + index + 1); item.reasons.add("タイトル一致"); }
+        else if (normalize(row.description).includes(needle)) { item.score += weight * 2 / (60 + index + 1); item.reasons.add("概要一致"); }
+        else { item.score += weight * 1 / (60 + index + 1); item.reasons.add("ショーノート一致"); }
+      });
 
     // These common short queries retain the same first 200 segment rowids as LIKE.
     // Uncached 2-char queries skip full-table LIKE scans on segments to stay within D1's daily row-read budget;
-    // episode metadata, speaker search, and semantic vector search still cover them.
+    // episode metadata, speaker-scoped queries, and semantic vector search still cover them.
     const cacheTerm = variant.toLowerCase() === "ai" ? "AI" : variant;
     const useShortCache = variant.length < 3 && SHORT_SEGMENT_TERMS.has(cacheTerm);
-    if (variant.length < 3 && !useShortCache) return;
+    const coveredByScoped = hasSpeakerScope && scopedEpisodes.size > 0 && scopedEpisodes.size <= 80
+      && topicKeywords.includes(normalize(variant));
+    if (variant.length < 3 && (!useShortCache || coveredByScoped)) return;
     const segmentSql = useShortCache
       ? `SELECT s.episode,e.title,e.slug,e.published_at,e.actors,e.description,s.spotify_id,s.part,s.start,s.speaker,s.text,s.speaker_turns
          FROM short_segment_hits h JOIN segments s ON s.rowid=h.segment_rowid JOIN episodes e ON e.id=s.episode
@@ -311,20 +603,22 @@ async function search(env, query, timings = {}) {
          FROM segments_fts f JOIN segments s ON s.rowid=f.rowid JOIN episodes e ON e.id=s.episode
          WHERE segments_fts MATCH ? ORDER BY bm25(segments_fts) LIMIT 200`;
     const segmentRows = await env.DB.prepare(segmentSql).bind(useShortCache ? cacheTerm : term).all();
-    segmentRows.results.forEach((row, index) => {
-      const item = group(row);
-      if (tokenKey) item.matchedTokens.add(tokenKey);
-      item.lexicalSegmentHits += 1;
-      const decay = item.lexicalSegmentHits === 1 ? 1 : item.lexicalSegmentHits === 2 ? 0.35 : item.lexicalSegmentHits <= 5 ? 0.15 : 0;
-      const hitScore = weight * 1.5 / (60 + index + 1);
-      item.score += hitScore * decay;
-      item.reasons.add("文字起こし一致");
-      recordHit(item, { ...row, fuzzy: false, hitScore });
-    });
+    segmentRows.results
+      .filter(row => variant.length >= 3 || matchesTerm(row.text, variant))
+      .forEach((row, index) => {
+        const item = group(row);
+        if (tokenKey) item.matchedTokens.add(tokenKey);
+        if (!isSpeakerVariant) item.hasTopicMatch = true;
+        item.lexicalSegmentHits += 1;
+        const decay = item.lexicalSegmentHits === 1 ? 1 : item.lexicalSegmentHits === 2 ? 0.35 : item.lexicalSegmentHits <= 5 ? 0.15 : 0;
+        const hitScore = weight * 1.5 / (60 + index + 1);
+        item.score += hitScore * decay;
+        item.reasons.add("文字起こし一致");
+        recordHit(item, { ...row, fuzzy: false, hitScore });
+      });
   };
 
   for (const variant of variants) await addLexicalVariant(variant);
-  const tokens = normalized.split(/\s+/).filter(token => token.length >= 2).slice(0, 4);
   if (tokens.length >= 2) {
     const ftsTokens = tokens.filter(token => token.length >= 3);
     if (ftsTokens.length >= 2) {
@@ -344,12 +638,14 @@ async function search(env, query, timings = {}) {
       andEpisodes.results.forEach((row, index) => {
         const item = group(row);
         ftsTokens.forEach(token => item.matchedTokens.add(token));
+        item.hasTopicMatch = true;
         item.score += 3 / (60 + index + 1);
         item.reasons.add("複数語一致");
       });
       andSegments.results.forEach((row, index) => {
         const item = group(row);
         ftsTokens.forEach(token => item.matchedTokens.add(token));
+        item.hasTopicMatch = true;
         const hitScore = 2.5 / (60 + index + 1);
         item.score += hitScore * 0.6;
         item.reasons.add("複数語一致");
@@ -357,55 +653,92 @@ async function search(env, query, timings = {}) {
       });
     }
     for (const token of tokens) await addLexicalVariant(token, 0.7, token);
-  } else if (!groups.size) {
+  } else if (!groups.size && !hasSpeakerScope) {
     const split = query.match(/^(.{2,})[と、・\s]+(.{2,})$/u);
     if (split) {
       for (const part of [split[1], split[2]]) await addLexicalVariant(part.trim(), 0.8, normalize(part));
     }
   }
 
-  const speakerCandidates = [...new Set([
-    normalized, ...tokens, ...extractSpeakerHints(normalized),
-    ...(parsed?.speaker ? [normalize(parsed.speaker)] : []),
-  ])].filter(token => token.length >= 2).slice(0, 5);
-  const scopedSpeakerEpisodes = new Set();
-  for (const speakerTerm of speakerCandidates) {
+  if (canonicalSpeakers.length > 0 && scopedEpisodes.size > 0 && scopedEpisodes.size <= 250) {
+    const epList = [...scopedEpisodes];
+    const placeholders = epList.map(() => "?").join(",");
     const speakerRows = await env.DB.prepare(
-      `SELECT e.id episode,e.title,e.slug,e.published_at,e.actors,e.description,e.show_notes
-       FROM episodes e WHERE EXISTS (
-         SELECT 1 FROM episode_speakers s WHERE s.episode=e.id AND instr(lower(s.speaker), ?) > 0
-       ) LIMIT 250`
-    ).bind(speakerTerm).all();
+      `SELECT id episode,title,slug,published_at,actors,description,show_notes
+       FROM episodes WHERE id IN (${placeholders}) ORDER BY published_at DESC LIMIT 250`
+    ).bind(...epList).all();
+    const speakerLabel = canonicalSpeakers.join("・");
     speakerRows.results.forEach((row, index) => {
       const item = group(row);
-      const isExact = speakerTerm === normalized;
-      item.score += (isExact ? 5 : 2.5) / (60 + index + 1);
-      item.speakerMatch = item.speakerMatch ? `${item.speakerMatch}・${speakerTerm}` : speakerTerm;
-      item.matchedTokens.add(speakerTerm);
+      item.speakerMatch = speakerLabel;
       item.reasons.add("話者名一致");
-      if (!isExact) scopedSpeakerEpisodes.add(row.episode);
+      if (isSpeakerOnly) {
+        item.score += 5 / (60 + index + 1);
+      } else {
+        // Modest flat prior so unrelated episodes of frequent guests do not crowd out semantic/topic hits.
+        item.score += scopedEpisodes.size <= 80 ? 0.008 : 0.004;
+      }
     });
   }
-  // When a speaker is identified alongside topic keywords, run speaker-scoped FTS5 so common topics aren't drowned out.
-  const topicKeywords = [...new Set([...tokens, ...parsedKeywords.map(normalize)])]
-    .filter(term => term.length >= 3 && !speakerCandidates.includes(term)).slice(0, 3);
-  if (scopedSpeakerEpisodes.size > 0 && scopedSpeakerEpisodes.size <= 80 && topicKeywords.length) {
-    const epList = [...scopedSpeakerEpisodes];
+  // When a speaker is identified alongside topic keywords, run speaker-scoped metadata, FTS5, and 2-char segment search.
+  if (hasSpeakerScope && scopedEpisodes.size > 0 && scopedEpisodes.size <= 80 && topicKeywords.length) {
+    const epList = [...scopedEpisodes];
     const placeholders = epList.map(() => "?").join(",");
     for (const kw of topicKeywords) {
-      const scopedRows = await env.DB.prepare(
-        `SELECT s.episode,e.title,e.slug,e.published_at,e.actors,e.description,s.spotify_id,s.part,s.start,s.speaker,s.text,s.speaker_turns
-         FROM segments_fts f JOIN segments s ON s.rowid=f.rowid JOIN episodes e ON e.id=s.episode
-         WHERE segments_fts MATCH ? AND s.episode IN (${placeholders}) ORDER BY bm25(segments_fts) LIMIT 50`
-      ).bind(quoted(kw), ...epList).all();
-      scopedRows.results.forEach((row, index) => {
-        const item = group(row);
-        item.matchedTokens.add(kw);
-        const hitScore = 2.5 / (60 + index + 1);
-        item.score += hitScore * (index === 0 ? 1 : 0.3);
-        item.reasons.add("話者＋話題一致");
-        recordHit(item, { ...row, fuzzy: false, hitScore });
-      });
+      const needle = normalize(kw);
+      const scopedMeta = await env.DB.prepare(
+        `SELECT id episode,title,slug,published_at,actors,description,show_notes
+         FROM episodes
+         WHERE id IN (${placeholders})
+           AND (instr(lower(title), ?) > 0 OR instr(lower(description), ?) > 0 OR instr(lower(show_notes), ?) > 0)
+         ORDER BY published_at DESC LIMIT 50`
+      ).bind(...epList, needle, needle, needle).all();
+      scopedMeta.results
+        .filter(row => kw.length >= 3 || matchesTerm(row.title, kw)
+          || matchesTerm(row.description, kw) || matchesTerm(row.show_notes, kw))
+        .forEach((row, index) => {
+          const item = group(row);
+          item.matchedTokens.add(kw);
+          item.hasTopicMatch = true;
+          if (normalize(row.title).includes(needle)) item.score += 3 / (60 + index + 1);
+          else if (normalize(row.description).includes(needle)) item.score += 2 / (60 + index + 1);
+          else item.score += 1.2 / (60 + index + 1);
+          item.reasons.add("話者＋話題一致");
+        });
+
+      const scopedSegSql = kw.length >= 3
+        ? `SELECT s.episode,e.title,e.slug,e.published_at,e.actors,e.description,s.spotify_id,s.part,s.start,s.speaker,s.text,s.speaker_turns
+           FROM segments_fts f JOIN segments s ON s.rowid=f.rowid JOIN episodes e ON e.id=s.episode
+           WHERE segments_fts MATCH ? AND s.episode IN (${placeholders}) ORDER BY bm25(segments_fts) LIMIT 50`
+        : `SELECT s.episode,e.title,e.slug,e.published_at,e.actors,e.description,s.spotify_id,s.part,s.start,s.speaker,s.text,s.speaker_turns
+           FROM (
+             SELECT s.*,
+                    row_number() OVER (PARTITION BY s.episode ORDER BY s.start) AS rn,
+                    count(*) OVER (PARTITION BY s.episode) AS ep_hits
+             FROM segments s
+             WHERE s.episode IN (${placeholders}) AND instr(lower(s.text), ?) > 0
+           ) s
+           JOIN episodes e ON e.id=s.episode
+           WHERE s.rn <= 3
+           ORDER BY s.ep_hits DESC, e.published_at DESC, s.start ASC
+           LIMIT 120`;
+      const scopedBind = kw.length >= 3 ? [quoted(kw), ...epList] : [...epList, needle];
+      const scopedRows = await env.DB.prepare(scopedSegSql).bind(...scopedBind).all();
+      const scopedCounts = new Map();
+      scopedRows.results
+        .filter(row => kw.length >= 3 || matchesTerm(row.text, kw))
+        .forEach((row, index) => {
+          const item = group(row);
+          item.matchedTokens.add(kw);
+          item.hasTopicMatch = true;
+          const count = (scopedCounts.get(row.episode) || 0) + 1;
+          scopedCounts.set(row.episode, count);
+          const decay = count === 1 ? 1 : count === 2 ? 0.35 : 0.15;
+          const hitScore = 2.5 / (60 + index + 1);
+          item.score += hitScore * decay;
+          item.reasons.add("話者＋話題一致");
+          recordHit(item, { ...row, fuzzy: false, hitScore });
+        });
     }
   }
   if (tokens.length >= 2) {
@@ -425,29 +758,46 @@ async function search(env, query, timings = {}) {
       instruction: "日本語ポッドキャストから、質問と関連する話題を検索してください",
     }));
     const vector = embedding.data[0].slice(0, EMBEDDING_DIMENSIONS);
-    // Reserve candidate pools for episode overviews, questions, and (when a speaker is specified) that speaker's episodes.
-    const vectorQueries = [
+    // Reserve candidate pools for episode overviews, questions, and (when a speaker is specified) chunked episode filters.
+    const baseQueries = [
       env.VECTORS.query(vector, { topK: 50, returnMetadata: "all" }),
       env.VECTORS.query(vector, { topK: 20, returnMetadata: "all", filter: { kind: "episode" } }),
       env.VECTORS.query(vector, { topK: 20, returnMetadata: "all", filter: { kind: "question" } }),
     ];
-    if (scopedSpeakerEpisodes.size > 0 && scopedSpeakerEpisodes.size <= 20) {
-      vectorQueries.push(env.VECTORS.query(vector, {
-        topK: 20, returnMetadata: "all", filter: { episode: { $in: [...scopedSpeakerEpisodes] } },
-      }));
+    const scopedBatches = [];
+    if (hasSpeakerScope && scopedEpisodes.size > 0 && scopedEpisodes.size <= 80) {
+      const epList = [...scopedEpisodes];
+      for (let i = 0; i < epList.length; i += 20) {
+        scopedBatches.push(epList.slice(i, i + 20));
+      }
     }
-    const [allResult, episodeResult, questionResult, scopedVectorResult] = await timed(timings, "vector", () => Promise.allSettled(vectorQueries));
+    const scopedQueries = scopedBatches.map(batch => env.VECTORS.query(vector, {
+      topK: 20, returnMetadata: "all", filter: { episode: { $in: batch } },
+    }));
+    const settled = await timed(timings, "vector", () => Promise.allSettled([...baseQueries, ...scopedQueries]));
+    const [allResult, episodeResult, questionResult, ...scopedResults] = settled;
     if (allResult.status === "rejected" && episodeResult.status === "rejected") {
       throw allResult.reason;
     }
     if (episodeResult.status === "rejected") console.error("episode vector search unavailable", episodeResult.reason);
+    const scopedMap = new Map();
+    for (const res of scopedResults) {
+      if (res.status !== "fulfilled") continue;
+      for (const match of res.value.matches || []) {
+        const prev = scopedMap.get(match.id);
+        if (!prev || (match.score || 0) > (prev.score || 0)) scopedMap.set(match.id, match);
+      }
+    }
+    const mergedScopedMatches = [...scopedMap.values()]
+      .sort((a, b) => (b.score || 0) - (a.score || 0))
+      .slice(0, 20);
     const matches = [];
     const seen = new Set();
     const pools = [
+      ...(mergedScopedMatches.length ? [[{ status: "fulfilled", value: { matches: mergedScopedMatches } }, 1.8]] : []),
       [questionResult, 1.6],
       [episodeResult, 1.5],
       [allResult, 1.25],
-      ...(scopedVectorResult ? [[scopedVectorResult, 1.8]] : []),
     ];
     for (const [result, weight] of pools) {
       if (result.status !== "fulfilled") continue;
@@ -490,10 +840,7 @@ async function search(env, query, timings = {}) {
     for (const [episode, score] of semanticScores) {
       const item = groups.get(episode);
       item.score += score;
-      // Speaker + semantic topic match (e.g. "ピジェさんがAIについて話していた回") gets a combo boost.
-      if (item.speakerMatch && tokens.length >= 1 && item.speakerMatch !== normalized) {
-        item.score += 0.05;
-      }
+      if (!isSpeakerOnly) item.hasTopicMatch = true;
     }
   } catch (error) {
     // Lexical search remains useful while AI or the vector index is unavailable.
@@ -502,9 +849,10 @@ async function search(env, query, timings = {}) {
   timings.semantic = performance.now() - semanticStart;
   const fuzzyStart = performance.now();
 
-  if (groups.size < 10 && Array.from(normalized).length >= 4) {
-    const grams = trigrams(query);
-    const candidates = fuzzyTrigrams(query);
+  const fuzzySource = isNaturalSentence(query) ? meaning : query;
+  if (groups.size < 10 && Array.from(normalize(fuzzySource)).length >= 4) {
+    const grams = trigrams(fuzzySource);
+    const candidates = fuzzyTrigrams(fuzzySource);
     const fuzzyTerm = candidates.map(quoted).join(" OR ");
     const fuzzyRows = await env.DB.prepare(
       `SELECT s.episode,e.title,e.slug,e.published_at,e.actors,e.description,s.spotify_id,s.part,s.start,s.speaker,s.text,s.speaker_turns
@@ -519,6 +867,7 @@ async function search(env, query, timings = {}) {
       if (Math.max(exactMatches, candidateMatches) < required) return;
       const coverage = Math.max(exactMatches / grams.length, candidateMatches / candidates.length);
       const item = group(row);
+      item.hasTopicMatch = true;
       const hitScore = (0.5 + coverage) / 60;
       item.score += hitScore;
       item.reasons.add("あいまい一致");
@@ -527,7 +876,8 @@ async function search(env, query, timings = {}) {
   }
 
   timings.fuzzy = performance.now() - fuzzyStart;
-  const metadataGrams = trigrams(query.replace(/[?？!！]/g, ""));
+  const metaSource = isNaturalSentence(query) ? meaning : query;
+  const metadataGrams = trigrams(metaSource.replace(/[?？!！]/g, ""));
   if (metadataGrams.length >= 2) {
     for (const item of groups.values()) {
       const metadata = normalize([item.title, item.actors, item.description].join(" "));
@@ -535,14 +885,49 @@ async function search(env, query, timings = {}) {
       const coverage = hits / metadataGrams.length;
       if (hits >= 2 && coverage >= 0.35) {
         item.score += 0.10 * coverage * coverage;
+        item.hasTopicMatch = true;
         item.reasons.add("概要一致");
       }
     }
   }
 
-  const needles = [...new Set([query, ...tokens, ...variants, ...trigrams(query)])];
-  const highlightTerms = [...new Set([query, ...tokens, ...variants])]
-    .filter(term => term.length >= 2).slice(0, 8);
+  const topicNeedles = [...new Set([
+    ...topicKeywords, ...parsedKeywords,
+    ...(meaning ? [meaning] : []),
+    ...spelling.slice(0, 3),
+    ...correctedTokens,
+    ...aliasRows.results.flatMap(row => [row.term, row.replacement]),
+  ])].filter(term => term && term.length >= 2 && !isSpeakerText(term));
+
+  for (const item of groups.values()) {
+    if (hasSpeakerScope && item.speakerMatch && item.hasTopicMatch) {
+      item.score += 0.12;
+      item.reasons.add("話者＋話題一致");
+    }
+    if (hasSpeakerScope && item.speakerMatch && item.hits.length) {
+      let bestTurnBoost = 0;
+      for (const hit of item.hits) {
+        const { spoken, spokenWithTopic } = segmentSpeakerMatch(hit, canonicalSpeakers, topicNeedles);
+        if (spokenWithTopic) {
+          hit.hitScore = (hit.hitScore || 0) + 0.025;
+          bestTurnBoost = Math.max(bestTurnBoost, 0.020);
+        } else if (spoken) {
+          hit.hitScore = (hit.hitScore || 0) + 0.012;
+          bestTurnBoost = Math.max(bestTurnBoost, 0.010);
+        }
+      }
+      if (bestTurnBoost > 0) item.score += bestTurnBoost;
+    }
+  }
+
+  const preferredSpeakers = hasSpeakerScope ? canonicalSpeakers : [];
+  const needles = isNaturalSentence(query)
+    ? [...new Set([...topicNeedles, ...trigrams(meaning)])]
+    : [...new Set([query, ...tokens, ...variants, ...trigrams(query)])];
+  const highlightTerms = (isNaturalSentence(query)
+    ? [...new Set([...topicKeywords, ...parsedKeywords, ...canonicalSpeakers, meaning])]
+    : [...new Set([query, ...tokens, ...variants])])
+    .filter(term => term && term.length >= 2 && !QUERY_STOP_WORDS.has(term)).slice(0, 8);
   for (const item of groups.values()) {
     item.hits.sort((a, b) => (b.hitScore || 0) - (a.hitScore || 0) || a.start - b.start);
   }
@@ -550,7 +935,12 @@ async function search(env, query, timings = {}) {
     .sort((a, b) => b.score - a.score || b.published_at.localeCompare(a.published_at));
   const candidates = ranked.slice(0, 30);
   if (candidates.length > 1) {
-    if (await timed(timings, "rerank", () => rerankCandidates(env, meaning, candidates, timings, needles))) {
+    const baseRerankQuery = (spelling.length && !parsed?.topic) ? meaning : query;
+    const missingCanonical = canonicalSpeakers.filter(name => !normalize(baseRerankQuery).includes(normalize(name)));
+    const rerankQuery = missingCanonical.length
+      ? `${baseRerankQuery}（話者: ${missingCanonical.join("・")}）`
+      : baseRerankQuery;
+    if (await timed(timings, "rerank", () => rerankCandidates(env, rerankQuery, candidates, timings, needles, preferredSpeakers))) {
       ranked.sort((a, b) => b.score - a.score || b.published_at.localeCompare(a.published_at));
     }
   }
@@ -562,11 +952,12 @@ async function search(env, query, timings = {}) {
       .map(item => ({
         ...item, reasons: undefined, score: undefined, description: undefined, show_notes: undefined,
         speakerMatch: undefined, lexicalSegmentHits: undefined, matchedTokens: undefined,
+        hasTopicMatch: undefined, episodeSpeakers: undefined,
         reason: [...item.reasons].join("・"),
         url: `https://www.arkbfm.com/episode/${item.slug}`,
         hits: item.hits.slice(0, 3)
           .map(({ description, speaker_turns, hitScore, ...hit }) => {
-            const lines = labeledExcerpt({ ...hit, speaker_turns }, needles);
+            const lines = labeledExcerpt({ ...hit, speaker_turns }, needles, 280, preferredSpeakers);
             const start = lines[0]?.start ?? hit.start;
             // The listening feed plays this moment with captions; a couple of seconds early so the line is not clipped.
             const from = Math.max(0, Math.floor(start) - 2);
@@ -812,7 +1203,7 @@ export default {
     try {
       const start = performance.now();
       const timings = {};
-      const { results, terms } = await search(env, query, timings);
+      const { results, terms } = await search(env, query, timings, cacheVersion);
       timings.total = performance.now() - start;
       const serverTiming = Object.entries(timings)
         .map(([name, duration]) => `${name};dur=${duration.toFixed(1)}`).join(", ");
@@ -833,5 +1224,6 @@ export default {
   },
 };
 
-export { normalize, semanticQuery, extractSpeakerHints, isNaturalSentence, parseNaturalQuery, trigrams, fuzzyTrigrams, editDistance, rerankCandidates, labeledExcerpt,
-  parseCaptionRequest, sliceCaptions };
+export { normalize, toKanaNorm, stripHonorific, stripSpeakerPrefix, semanticQuery, extractSpeakerHints,
+  isNaturalSentence, parseNaturalQuery, loadSpeakerDirectory, detectSpeakersFromDirectory, trigrams,
+  fuzzyTrigrams, editDistance, rerankCandidates, labeledExcerpt, search, parseCaptionRequest, sliceCaptions };

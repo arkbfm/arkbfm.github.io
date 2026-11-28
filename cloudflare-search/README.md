@@ -20,7 +20,9 @@ node ensure_episode_filter.mjs
 node deploy.mjs --attach-domain
 ```
 
-`ensure_episode_filter.mjs` は既存の索引に `kind` メタデータ索引を作成し、エピソード概要ベクトルだけを再登録する。繰り返し実行可能。検索時には通常の上位50文書に加え、概要だけの上位20文書を取得する。概要検索が失敗した場合は通常の検索を続ける。
+`ensure_episode_filter.mjs` は既存の索引に `kind`・`episode` メタデータ索引を作成し、エピソード概要ベクトルを再登録する。繰り返し実行可能。検索時には通常の上位50文書・概要上位20文書・問い上位20文書に加え、話者指定時（該当80エピソード以内）には20エピソード単位で分割した `episode` 絞り込み検索を実行する。なお `ensure_episode_filter.mjs` 実行後、文字起こしチャンク（`s:`）や問い（`q:`）も含めて話者絞り込みベクトル検索を効かせるには、`node index_vectors.mjs` で全件を生成したうえで `node upsert_vectors.mjs`（または `npx wrangler vectorize upsert arkbfm-search --file=vectors.ndjson`）を実行する必要がある。
+
+自然文検索（例: 「ピジェさんが○○について話していた回を探して」）では、話者名（ひらがな・カタカナ正規化および敬称除去）を `episode_speakers` から特定し、2文字の話題語も含めて話者絞り込み検索・本人発話ターン優先・Jev 再評価（話者情報付き）を行う。ローカル評価は `node eval_search.mjs` で実行できる。
 
 大量の検索評価はリモートD1ではなくローカルSQLiteで行う。Workers FreeのD1行読み取り枠は1日500万行で、超過するとUTC 0時のリセットまで検索が失敗する。
 スペル補正は語頭・語尾の式索引を使い、同頻度候補は元の登録順で並べる。トップページでよく使う2文字の話題は `short_segment_hits` に従来の `LIKE` の先頭200件を保存する。それ以外の短い語は従来どおり全文を照合する。既存DBへの適用順は `node apply_search_indexes.mjs --cache` → `node deploy.mjs` → `node apply_search_indexes.mjs --vocabulary`。全文再投入時は `build_import.py` が短語キャッシュを生成する。語彙索引はD1無料枠の1日10万行書き込みに収めるため `import.sql` から除外されるので、翌日の枠リセット後に `node apply_search_indexes.mjs --vocabulary` を実行する。
