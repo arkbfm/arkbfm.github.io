@@ -324,6 +324,10 @@ actors:
     image_url: /images/actors/shion_ion.jpg
     name: シオン
     url: https://x.com/shion_ion
+  kuimakuri:
+    image_url: /images/actors/kuimakuri.jpg
+    name: かた
+    url: https://x.com/kuimakuri
 author: ark_B
 description: あらB.fm はゲストと一緒にくだをまく様子をお届けするポッドキャストです。
 description_long: あらB.fm はゲストと一緒にくだをまく様子をお届けするポッドキャストです。

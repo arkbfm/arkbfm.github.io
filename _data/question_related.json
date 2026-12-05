@@ -15751,5 +15751,111 @@
     "q": 2
    }
   ]
+ ],
+ "169": [
+  [
+   {
+    "slug": "128",
+    "episode": "Ep. 128 Cake Delivers a Flavor Punch",
+    "chapter": "37minアドカレ、パティスリのケーキ、たい焼き",
+    "reason": "パティスリのケーキと菓子の違いを話題に",
+    "time": "00:37:02",
+    "end": "00:48:38",
+    "q": 3,
+    "id": "128.3",
+    "question": "パティスリーのケーキの魅力は？"
+   },
+   {
+    "slug": "87",
+    "episode": "Ep. 87 Liquid Bread",
+    "chapter": "ドイツ、北海道、山梨暮らし",
+    "reason": "ドイツの食文化と菓子の背景",
+    "time": "00:59:15",
+    "end": "01:05:38",
+    "q": 3,
+    "id": "87.3",
+    "question": "ドイツのICE食堂車ではどんな食事が楽しめる？"
+   },
+   {
+    "slug": "162",
+    "episode": "Ep. 162 Between Clubs and Bazaars",
+    "chapter": "食べ物：梅仕事",
+    "reason": "手作り菓子と市販品の比較",
+    "time": "01:49:06",
+    "end": "01:51:14",
+    "id": "162.c27",
+    "question": "飲みきれなくても梅酒を作り続ける理由は？"
+   }
+  ],
+  [
+   {
+    "slug": "160",
+    "episode": "Ep. 160 The Medium Is the Message",
+    "chapter": "サリンジャーと焼肉食べ放題",
+    "reason": "年齢による味覚や読解の変化を扱う",
+    "time": "01:54:25",
+    "end": "02:04:41",
+    "id": "160.c33",
+    "question": "サリンジャーを読む旬と読解力はなぜ同時に来ない？"
+   },
+   {
+    "slug": "164",
+    "episode": "Ep. 164 All Work and All Play",
+    "chapter": "大人になると遊びが減る理由",
+    "reason": "大人になると価値観が変わる話",
+    "time": "00:00:00",
+    "end": "00:03:20",
+    "q": 2,
+    "id": "164.2",
+    "question": "大人になると遊びが減るのはなぜ？",
+    "part": 2
+   },
+   {
+    "slug": "150",
+    "episode": "Ep. 150 Growing Up, Growing Old",
+    "chapter": "老化2026",
+    "reason": "加齢による身体変化の話題",
+    "time": "00:55:11",
+    "end": "00:56:41",
+    "id": "150.3",
+    "question": "老いをどう感じている？",
+    "q": 3
+   }
+  ],
+  [
+   {
+    "slug": "81-1",
+    "episode": "Ep. 81-1 You could smile",
+    "chapter": "餃子、好きをしゃべるのは難しい、おでん、ユーミン、Pink Floyd",
+    "reason": "好きを語る難しさを直接論じている",
+    "time": "02:46:09",
+    "end": "02:47:39",
+    "id": "81-1.3",
+    "question": "好きなものを喋るのはなぜ難しい？",
+    "q": 3
+   },
+   {
+    "slug": "118-2",
+    "episode": "Ep. 118-2 What is Madness?",
+    "chapter": "好きな食べ物",
+    "reason": "好きな食べ物の具体例と理由を語る",
+    "time": "00:00:00",
+    "end": "00:06:06",
+    "id": "118-2.3",
+    "question": "好きな食べ物は？",
+    "q": 3
+   },
+   {
+    "slug": "121-1",
+    "episode": "Ep. 121-1 My Previous Jobs",
+    "chapter": "お弁当の限界と幸せ",
+    "reason": "食べ物の好みと限界を語る",
+    "time": "00:58:57",
+    "end": "01:05:01",
+    "id": "121-1.2",
+    "question": "お弁当の限界と幸せとは？",
+    "q": 2
+   }
+  ]
  ]
 }

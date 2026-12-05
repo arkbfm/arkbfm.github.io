@@ -1099,6 +1099,19 @@
    "xiPJ"
   ]
  },
+ "kuimakuri": {
+  "count": 1,
+  "first": "169",
+  "latest": "169",
+  "first_number": "169",
+  "since": "2026",
+  "latest_number": "169",
+  "latest_gap": null,
+  "episodes": [
+   "169"
+  ],
+  "friends": []
+ },
  "KumikoMatsui": {
   "count": 1,
   "first": "61-1",

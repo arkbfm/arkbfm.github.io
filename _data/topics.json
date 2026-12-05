@@ -2,12 +2,12 @@
  {
   "label": "AI",
   "q": "AI",
-  "count": 57
+  "count": 58
  },
  {
   "label": "本",
   "q": "読書",
-  "count": 40
+  "count": 41
  },
  {
   "label": "映画",
@@ -17,22 +17,22 @@
  {
   "label": "漫画",
   "q": "漫画",
-  "count": 64
+  "count": 65
  },
  {
   "label": "ゲーム",
   "q": "ゲーム",
-  "count": 72
+  "count": 73
  },
  {
   "label": "音楽",
   "q": "音楽",
-  "count": 44
+  "count": 45
  },
  {
   "label": "仕事",
   "q": "仕事",
-  "count": 52
+  "count": 53
  },
  {
   "label": "旅行",
