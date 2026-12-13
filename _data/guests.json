@@ -188,6 +188,31 @@
    "manjimiya"
   ]
  },
+ "asesama_": {
+  "count": 8,
+  "first": "42",
+  "latest": "170",
+  "first_number": "42",
+  "since": "2021",
+  "latest_number": "170",
+  "latest_gap": "1年ぶり",
+  "episodes": [
+   "170",
+   "148",
+   "122-2",
+   "122-1",
+   "99",
+   "80",
+   "57-2",
+   "57-1",
+   "44",
+   "42"
+  ],
+  "friends": [
+   "sisisisisyamoo",
+   "kichisyumi"
+  ]
+ },
  "Eigelpp": {
   "count": 8,
   "first": "58",
@@ -212,30 +237,6 @@
   ],
   "friends": [
    "xiPJ"
-  ]
- },
- "asesama_": {
-  "count": 7,
-  "first": "42",
-  "latest": "148",
-  "first_number": "42",
-  "since": "2021",
-  "latest_number": "148",
-  "latest_gap": "1年ぶり",
-  "episodes": [
-   "148",
-   "122-2",
-   "122-1",
-   "99",
-   "80",
-   "57-2",
-   "57-1",
-   "44",
-   "42"
-  ],
-  "friends": [
-   "sisisisisyamoo",
-   "kichisyumi"
   ]
  },
  "SesameElegy": {
@@ -266,6 +267,28 @@
    "mof_mmm",
    "chihiroiinamae",
    "hiropon160"
+  ]
+ },
+ "sisisisisyamoo": {
+  "count": 7,
+  "first": "42",
+  "latest": "170",
+  "first_number": "42",
+  "since": "2021",
+  "latest_number": "170",
+  "latest_gap": "1年ぶり",
+  "episodes": [
+   "170",
+   "148",
+   "122-2",
+   "122-1",
+   "99",
+   "80",
+   "44",
+   "42"
+  ],
+  "friends": [
+   "asesama_"
   ]
  },
  "hiropon160": {
@@ -357,27 +380,6 @@
    "g23997601",
    "gekihihi",
    "syncat2"
-  ]
- },
- "sisisisisyamoo": {
-  "count": 6,
-  "first": "42",
-  "latest": "148",
-  "first_number": "42",
-  "since": "2021",
-  "latest_number": "148",
-  "latest_gap": "1年ぶり",
-  "episodes": [
-   "148",
-   "122-2",
-   "122-1",
-   "99",
-   "80",
-   "44",
-   "42"
-  ],
-  "friends": [
-   "asesama_"
   ]
  },
  "sai_enlightened": {

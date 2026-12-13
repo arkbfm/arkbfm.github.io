@@ -1,5 +1,37 @@
 [
  {
+  "slug": "170",
+  "number": "170",
+  "subtitle": "A Farewell to ARMS",
+  "date": "2026-12-14",
+  "guests": [
+   "sisisisisyamoo",
+   "asesama_"
+  ],
+  "minutes": 230,
+  "chapter_count": 36,
+  "returns": [
+   {
+    "id": "sisisisisyamoo",
+    "first": false,
+    "count": 7,
+    "prev": "148",
+    "gap": "1年ぶり",
+    "months": 12
+   },
+   {
+    "id": "asesama_",
+    "first": false,
+    "count": 8,
+    "prev": "148",
+    "gap": "1年ぶり",
+    "months": 12
+   }
+  ],
+  "audio": "",
+  "scenes": []
+ },
+ {
   "slug": "169",
   "number": "169",
   "subtitle": "A Matter of Taste",
