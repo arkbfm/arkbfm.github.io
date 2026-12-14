@@ -12,3 +12,4 @@ __pycache__/
 .DS_Store
 # Local one-off ops scripts (scheduled tasks, local paths)
 /cloudflare-search/*.ps1
+.wrangler/
